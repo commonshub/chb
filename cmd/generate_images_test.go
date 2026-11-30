@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,5 +166,58 @@ func writeDiscordSourceMessagesFixture(t *testing.T, dataDir, year, month, chann
 	}
 	if err := os.WriteFile(filepath.Join(discordDir, "messages.json"), []byte(payload), 0644); err != nil {
 		t.Fatalf("write messages: %v", err)
+	}
+}
+
+// A room channel whose photos are months old keeps them in latest/, and a
+// busy channel keeps only its newest latestImagesPerChannel.
+func TestLatestImagesKeepsNewestPerChannelAcrossMonths(t *testing.T) {
+	dataDir := t.TempDir()
+	photo := func(id, channel, ts string) string {
+		return `{"id": "msg-` + id + `", "channel_id": "` + channel + `", "author": {"id": "u", "username": "u"}, "content": "",
+		  "timestamp": "` + ts + `", "attachments": [{"id": "` + id + `", "url": "https://cdn.discordapp.com/` + id + `.png", "content_type": "image/png"}]}`
+	}
+	// The room: two photos in November 2025, none since.
+	writeDiscordSourceMessagesFixture(t, dataDir, "2025", "11", "room", `{"messages": [`+
+		photo("room-1", "room", "2025-11-27T14:31:28.475000+00:00")+`,`+
+		photo("room-2", "room", "2025-11-28T10:00:00+00:00")+`]}`)
+	// latest/ only holds the room's recent messages: no photos.
+	writeDiscordSourceMessagesFixture(t, dataDir, "latest", "", "room", `{"messages": []}`)
+	// A busy channel: more photos than the cap, spread over two months, the
+	// newest also in latest/ (same attachment twice).
+	var oct, nov []string
+	for i := 0; i < latestImagesPerChannel; i++ {
+		oct = append(oct, photo(fmt.Sprintf("old-%02d", i), "general", fmt.Sprintf("2026-10-%02dT12:00:00Z", 1+i%28)))
+		nov = append(nov, photo(fmt.Sprintf("new-%02d", i), "general", fmt.Sprintf("2026-11-%02dT12:00:00Z", 1+i%28)))
+	}
+	writeDiscordSourceMessagesFixture(t, dataDir, "2026", "10", "general", `{"messages": [`+strings.Join(oct, ",")+`]}`)
+	writeDiscordSourceMessagesFixture(t, dataDir, "2026", "11", "general", `{"messages": [`+strings.Join(nov, ",")+`]}`)
+	writeDiscordSourceMessagesFixture(t, dataDir, "latest", "", "general", `{"messages": [`+nov[0]+`]}`)
+
+	if n := generateMonthImagesGo(dataDir, "latest", ""); n != 2+latestImagesPerChannel {
+		t.Fatalf("generateMonthImagesGo(latest) = %d, want %d", n, 2+latestImagesPerChannel)
+	}
+	var out ImagesFile
+	data, err := os.ReadFile(filepath.Join(dataDir, "latest", stewardsDirName, "images.json"))
+	if err != nil {
+		t.Fatalf("read latest images.json: %v", err)
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, img := range out.Images {
+		ids[img.ID] = true
+	}
+	if !ids["room-1"] || !ids["room-2"] {
+		t.Fatalf("latest lost the room's older photos: %v", ids)
+	}
+	for id := range ids {
+		if strings.HasPrefix(id, "old-") {
+			t.Fatalf("latest kept %s although the channel has %d newer photos", id, latestImagesPerChannel)
+		}
+	}
+	if out.Images[0].FilePath != "" && !strings.HasPrefix(out.Images[0].FilePath, "2026/11/") && !strings.HasPrefix(out.Images[0].FilePath, "2025/11/") {
+		t.Fatalf("unexpected filePath %q", out.Images[0].FilePath)
 	}
 }

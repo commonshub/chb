@@ -1452,7 +1452,7 @@ func lastGenerateScopeLabel(scopes []generateScope) string {
 
 // ── Image generation ────────────────────────────────────────────────────────
 
-func generateMonthImagesGo(dataDir, year, month string) int {
+func discordImagesIn(dataDir, year, month string) []ImageEntry {
 	var images []ImageEntry
 	discordDir := discordsource.Path(dataDir, year, month)
 	entries, _ := os.ReadDir(discordDir)
@@ -1501,6 +1501,60 @@ func generateMonthImagesGo(dataDir, year, month string) int {
 				})
 			}
 		}
+	}
+	return images
+}
+
+// latestImagesPerChannel is how many photos latest/images.json keeps per
+// channel: the newest, whatever month they were posted in, so a quiet
+// channel (a room that has not had photos for months) still has its photos
+// in latest/ and the website never browses past months to find them.
+const latestImagesPerChannel = 50
+
+// latestImages is every photo chb has (latest/ and every month), keeping the
+// newest latestImagesPerChannel of each channel.
+func latestImages(dataDir string) []ImageEntry {
+	all := discordImagesIn(dataDir, "latest", "")
+	for _, y := range getAvailableYears(dataDir) {
+		for _, m := range getAvailableMonths(dataDir, y) {
+			all = append(all, discordImagesIn(dataDir, y, m)...)
+		}
+	}
+	seen := map[string]bool{}
+	byChannel := map[string][]ImageEntry{}
+	for _, img := range all {
+		if seen[img.ID] {
+			continue
+		}
+		seen[img.ID] = true
+		byChannel[img.ChannelID] = append(byChannel[img.ChannelID], img)
+	}
+	var out []ImageEntry
+	for _, imgs := range byChannel {
+		sort.SliceStable(imgs, func(i, j int) bool {
+			ti, _ := time.Parse(time.RFC3339Nano, imgs[i].Timestamp)
+			tj, _ := time.Parse(time.RFC3339Nano, imgs[j].Timestamp)
+			if !ti.Equal(tj) {
+				return ti.After(tj)
+			}
+			return imgs[i].ID > imgs[j].ID
+		})
+		if len(imgs) > latestImagesPerChannel {
+			imgs = imgs[:latestImagesPerChannel]
+		}
+		out = append(out, imgs...)
+	}
+	return out
+}
+
+// generateMonthImagesGo writes images.json for a month, or for latest/
+// (year "latest"): the newest photos of every channel, see latestImages.
+func generateMonthImagesGo(dataDir, year, month string) int {
+	var images []ImageEntry
+	if year == "latest" {
+		images = latestImages(dataDir)
+	} else {
+		images = discordImagesIn(dataDir, year, month)
 	}
 
 	if len(images) == 0 {
