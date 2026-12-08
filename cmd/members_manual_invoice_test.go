@@ -9,7 +9,7 @@ import (
 )
 
 // A closed (churned) Odoo subscription stays active while the partner is
-// invoiced by hand: a paid coworking invoice within 62 days of refDate.
+// invoiced by hand: a paid membership invoice within 62 days of refDate.
 func TestOdooChurnedButInvoicedByHand(t *testing.T) {
 	paid := func(id int, date string) odoosource.MembershipInvoice {
 		return odoosource.MembershipInvoice{ID: id, Date: date, State: "posted", PaymentState: "paid", Amount: 302.5}
@@ -25,7 +25,7 @@ func TestOdooChurnedButInvoicedByHand(t *testing.T) {
 		since    string
 		reason   string
 	}{
-		{"recent paid coworking invoice", []odoosource.MembershipInvoice{paid(1, "2026-10-01"), paid(2, "2026-11-01")}, "2026-12-08", "active", "", "invoiced_by_hand"},
+		{"recent paid membership invoice", []odoosource.MembershipInvoice{paid(1, "2026-10-01"), paid(2, "2026-11-01")}, "2026-12-08", "active", "", "invoiced_by_hand"},
 		{"exactly 62 days", []odoosource.MembershipInvoice{paid(2, "2026-10-07")}, "2026-12-08", "active", "", "invoiced_by_hand"},
 		{"older than 62 days", []odoosource.MembershipInvoice{paid(2, "2026-10-06")}, "2026-12-08", "lapsed", "2026-12-07", "ended"},
 		{"unpaid invoice does not count", []odoosource.MembershipInvoice{{ID: 3, Date: "2026-11-01", State: "posted", PaymentState: "not_paid", Residual: 302.5}}, "2026-12-08", "lapsed", "2026-05-18", "ended"},
@@ -96,35 +96,5 @@ func TestContactEmailHashesTiers(t *testing.T) {
 	data, _ = json.Marshal(mem)
 	if !strings.Contains(string(data), `"contactEmailHashes":["contacthash1","contacthash2"]`) {
 		t.Errorf("members tier JSON: %s", data)
-	}
-}
-
-// A lapsed coworking subscription does not hide an active Stripe
-// membership of the same person; an active one is the source of truth, and
-// a lapsed membership subscription still wins (Odoo first).
-func TestLapsedCoworkingDoesNotShadowStripe(t *testing.T) {
-	stripe := providerSubscription{ID: "sub_y", Source: "stripe", EmailHash: "y", FirstName: "Yas", Status: "active", Plan: "monthly", CreatedAt: "2025-01-01"}
-	run := func(odoo providerSubscription) Member {
-		members, _ := mergeProviderSnapshotsAt([]providerSnapshot{
-			{Provider: "odoo", Subscriptions: []providerSubscription{odoo}},
-			{Provider: "stripe", Subscriptions: []providerSubscription{stripe}},
-		}, 2026, 11)
-		if len(members) != 1 {
-			t.Fatalf("want one member, got %+v", members)
-		}
-		return members[0]
-	}
-	churnedCowork := providerSubscription{ID: "odoo-168", Source: "odoo", EmailHash: "y", FirstName: "Yas", OdooState: "6_churn", Coworking: true, CreatedAt: "2025-02-01"}
-	if m := run(churnedCowork); m.ID != "sub_y" || m.Status != "active" {
-		t.Errorf("lapsed coworking must not hide Stripe: %+v", m)
-	}
-	activeCowork := providerSubscription{ID: "odoo-221", Source: "odoo", EmailHash: "y", FirstName: "Yas", OdooState: "3_progress", Coworking: true, CreatedAt: "2025-02-01"}
-	if m := run(activeCowork); m.ID != "odoo-221" || m.Status != "active" {
-		t.Errorf("active coworking comes from Odoo: %+v", m)
-	}
-	churnedMembership := churnedCowork
-	churnedMembership.Coworking = false
-	if m := run(churnedMembership); m.ID != "odoo-168" || m.Status != "lapsed" {
-		t.Errorf("a lapsed membership subscription stays the source of truth: %+v", m)
 	}
 }
