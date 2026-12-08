@@ -231,6 +231,11 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 	seen := map[string]Member{}
 	odooStatus := map[string]string{}
 	odooURL := map[string]string{}
+	// A lapsed coworking subscription says nothing about the membership:
+	// it does not hide a Stripe membership (weakOdoo). Every other Odoo
+	// subscription is the source of truth for its member (strongOdoo).
+	strongOdoo := map[string]bool{}
+	weakOdoo := map[string]bool{}
 	for _, sub := range odooSubs {
 		status, since, graceEnds, reason, payRef := odooMemberStatusDetail(sub, refDate)
 		// A member who lapsed before this month is not one of its members.
@@ -238,14 +243,21 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 			continue
 		}
 		key := sub.EmailHash
+		if sub.Coworking && status == "lapsed" {
+			weakOdoo[key] = true
+		} else {
+			strongOdoo[key] = true
+		}
 		if prev, ok := seen[key]; ok && statusRank(prev.Status) >= statusRank(status) {
 			continue // several subscriptions: keep the best standing
 		}
 		m := toMember(sub, status, since, graceEnds)
 		m.StatusReason, m.PaymentReference = reason, payRef
 		seen[key] = m
-		odooStatus[key] = status
 		odooURL[key] = sub.SubscriptionURL
+	}
+	for key := range strongOdoo {
+		odooStatus[key] = seen[key].Status
 	}
 
 	var mismatches []MemberMismatch
@@ -279,7 +291,7 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 			}
 			continue
 		}
-		if _, ok := seen[key]; ok {
+		if _, ok := seen[key]; ok && !(weakOdoo[key] && !strongOdoo[key] && status != "lapsed") {
 			continue
 		}
 		if status != "lapsed" {

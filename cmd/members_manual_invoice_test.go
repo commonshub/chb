@@ -98,3 +98,33 @@ func TestContactEmailHashesTiers(t *testing.T) {
 		t.Errorf("members tier JSON: %s", data)
 	}
 }
+
+// A lapsed coworking subscription does not hide an active Stripe
+// membership of the same person; an active one is the source of truth, and
+// a lapsed membership subscription still wins (Odoo first).
+func TestLapsedCoworkingDoesNotShadowStripe(t *testing.T) {
+	stripe := providerSubscription{ID: "sub_y", Source: "stripe", EmailHash: "y", FirstName: "Yas", Status: "active", Plan: "monthly", CreatedAt: "2025-01-01"}
+	run := func(odoo providerSubscription) Member {
+		members, _ := mergeProviderSnapshotsAt([]providerSnapshot{
+			{Provider: "odoo", Subscriptions: []providerSubscription{odoo}},
+			{Provider: "stripe", Subscriptions: []providerSubscription{stripe}},
+		}, 2026, 11)
+		if len(members) != 1 {
+			t.Fatalf("want one member, got %+v", members)
+		}
+		return members[0]
+	}
+	churnedCowork := providerSubscription{ID: "odoo-168", Source: "odoo", EmailHash: "y", FirstName: "Yas", OdooState: "6_churn", Coworking: true, CreatedAt: "2025-02-01"}
+	if m := run(churnedCowork); m.ID != "sub_y" || m.Status != "active" {
+		t.Errorf("lapsed coworking must not hide Stripe: %+v", m)
+	}
+	activeCowork := providerSubscription{ID: "odoo-221", Source: "odoo", EmailHash: "y", FirstName: "Yas", OdooState: "3_progress", Coworking: true, CreatedAt: "2025-02-01"}
+	if m := run(activeCowork); m.ID != "odoo-221" || m.Status != "active" {
+		t.Errorf("active coworking comes from Odoo: %+v", m)
+	}
+	churnedMembership := churnedCowork
+	churnedMembership.Coworking = false
+	if m := run(churnedMembership); m.ID != "odoo-168" || m.Status != "lapsed" {
+		t.Errorf("a lapsed membership subscription stays the source of truth: %+v", m)
+	}
+}

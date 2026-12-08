@@ -23,6 +23,8 @@ type MembershipProduct struct {
 	ID       int
 	Name     string
 	Interval string
+	// Coworking: a coworking product (settings coworkingProducts).
+	Coworking bool
 }
 
 type MembershipAmount struct {
@@ -74,6 +76,9 @@ type MembershipSubscription struct {
 	// partner's child contacts, so a contact of a member organisation is
 	// recognised by email. Never plain emails.
 	ContactEmailHashes []string `json:"contactEmailHashes,omitempty"`
+	// Coworking: the subscription is for a coworking product. A lapsed
+	// coworking subscription does not override a Stripe membership.
+	Coworking bool `json:"coworking,omitempty"`
 }
 
 // ManualInvoiceLookbackDays: how far back the snapshot looks for invoices
@@ -128,7 +133,11 @@ var sourceEmailPattern = regexp.MustCompile(`(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\
 // partners' recent hand-made invoices for those products and, for
 // companies, their contacts' email hashes. Read-only.
 func BuildMembershipSnapshot(membershipProducts, coworkingProducts []MembershipProduct, odooURL, login, password, salt string) (MembershipSnapshot, error) {
-	products := append(append([]MembershipProduct{}, membershipProducts...), coworkingProducts...)
+	products := append([]MembershipProduct{}, membershipProducts...)
+	for _, p := range coworkingProducts {
+		p.Coworking = true
+		products = append(products, p)
+	}
 	db := dbFromURL(odooURL)
 	empty := MembershipSnapshot{Provider: Source, FetchedAt: time.Now().UTC().Format(time.RFC3339)}
 
@@ -389,9 +398,11 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 
 		tmplID := orderToTemplate[orderID]
 		interval := "month"
+		coworking := false
 		for _, product := range products {
 			if product.ID == tmplID {
 				interval = product.Interval
+				coworking = product.Coworking
 				break
 			}
 		}
@@ -510,6 +521,7 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 			Invoices:           invoices,
 			ManualInvoices:     manualInvoices,
 			ContactEmailHashes: contactHashes,
+			Coworking:          coworking,
 		})
 	}
 
