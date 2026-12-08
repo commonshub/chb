@@ -8,6 +8,11 @@ package cmd
 //     paused — a member for 15 more days (graceEndsAt), then lapsed
 //     (Stripe: past_due / paused / unpaid);
 //   - lapsed: churned or closed, or grace expired (Stripe: canceled).
+//     Except when invoiced by hand: an Odoo subscription that would be
+//     lapsed stays active (reason invoiced_by_hand) while its partner, or
+//     the partner's company, has a posted, paid customer invoice for a
+//     membership or coworking product dated within the last 62 days
+//     (manualInvoices); it lapses 62 days after the last one.
 //
 // The status depends on the date, so it is computed at generate time from
 // the raw snapshot (providers/odoo/…/subscriptions.json), for the month's
@@ -22,6 +27,10 @@ import (
 )
 
 const membershipGraceDays = 15
+
+// manualInvoiceActiveDays: how long a paid hand-made invoice keeps a closed
+// Odoo subscription active (a monthly invoice, with a month of slack).
+const manualInvoiceActiveDays = 62
 
 // MemberMismatch: Odoo and Stripe disagree about a member (stewards only).
 type MemberMismatch struct {
@@ -59,6 +68,45 @@ func odooMemberStatus(sub providerSubscription, refDate string) (status, since, 
 // odooMemberStatusDetail also returns why (payment_failed, paused, ended)
 // and the overdue invoice's structured communication.
 func odooMemberStatusDetail(sub providerSubscription, refDate string) (status, since, graceEnds, reason, paymentRef string) {
+	status, since, graceEnds, reason, paymentRef = odooSubscriptionStatus(sub, refDate)
+	if status != "lapsed" {
+		return
+	}
+	last := latestManualPaidInvoice(sub, refDate)
+	if last == "" {
+		return
+	}
+	if last >= addDays(refDate, -manualInvoiceActiveDays) {
+		return "active", "", "", "invoiced_by_hand", paymentRef
+	}
+	// Lapsed once the last hand-made invoice is too old.
+	if until := addDays(last, manualInvoiceActiveDays); until > since {
+		since = until
+	}
+	return
+}
+
+// latestManualPaidInvoice: the date of the newest posted, paid hand-made
+// invoice dated on or before refDate ("" if none).
+func latestManualPaidInvoice(sub providerSubscription, refDate string) string {
+	best := ""
+	for _, inv := range sub.ManualInvoices {
+		if inv.State != "" && inv.State != "posted" {
+			continue
+		}
+		if inv.PaymentState != "paid" && inv.PaymentState != "in_payment" {
+			continue
+		}
+		d := firstN(inv.Date, 10)
+		if d != "" && d <= refDate && d > best {
+			best = d
+		}
+	}
+	return best
+}
+
+// odooSubscriptionStatus: the status from the subscription alone.
+func odooSubscriptionStatus(sub providerSubscription, refDate string) (status, since, graceEnds, reason, paymentRef string) {
 	if sub.OdooState == "6_churn" || sub.Status == "churned" {
 		return "lapsed", firstN(sub.EndDate, 10), "", "ended", latestPaymentReference(sub)
 	}
@@ -162,7 +210,7 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 			OrganizationName:   orgName,
 			ID:                 sub.ID,
 			Source:             sub.Source,
-			Accounts:           MemberAccounts{EmailHash: sub.EmailHash, Discord: sub.Discord, NameTokens: sub.NameTokens, EmailHint: sub.EmailHint},
+			Accounts:           MemberAccounts{EmailHash: sub.EmailHash, Discord: sub.Discord, NameTokens: sub.NameTokens, EmailHint: sub.EmailHint, ContactEmailHashes: sub.ContactEmailHashes},
 			FirstName:          sub.FirstName,
 			Plan:               sub.Plan,
 			Amount:             sub.Amount,

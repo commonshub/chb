@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -64,6 +65,28 @@ type MembershipSubscription struct {
 	OdooPartnerID int                 `json:"odooPartnerId,omitempty"`
 	IsCompany     bool                `json:"isCompany,omitempty"` // the Odoo partner is a company (not the plan)
 	Invoices      []MembershipInvoice `json:"invoices,omitempty"`
+	// ManualInvoices: recent paid customer invoices of the partner (or its
+	// commercial company) with a membership or coworking product line that
+	// are not invoices of this subscription — a membership invoiced by
+	// hand after the subscription was closed keeps it active.
+	ManualInvoices []MembershipInvoice `json:"manualInvoices,omitempty"`
+	// ContactEmailHashes: salted email hashes (hashEmail) of a company
+	// partner's child contacts, so a contact of a member organisation is
+	// recognised by email. Never plain emails.
+	ContactEmailHashes []string `json:"contactEmailHashes,omitempty"`
+}
+
+// ManualInvoiceLookbackDays: how far back the snapshot looks for invoices
+// issued by hand (generate only counts the last 62 days of its refDate).
+const ManualInvoiceLookbackDays = 120
+
+// MembershipExtras: partner data fetched next to the subscriptions.
+type MembershipExtras struct {
+	// ContactEmails: company partner id → its child contacts' emails.
+	ContactEmails map[int][]string
+	// PartnerInvoices: commercial partner id → its paid customer invoices
+	// with a membership or coworking product line (account.move records).
+	PartnerInvoices map[int][]map[string]interface{}
 }
 
 // MembershipInvoice is one invoice of a subscription.
@@ -100,7 +123,12 @@ type rpcResponse struct {
 
 var sourceEmailPattern = regexp.MustCompile(`(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b`)
 
-func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, password, salt string) (MembershipSnapshot, error) {
+// BuildMembershipSnapshot fetches the subscriptions of the membership
+// products and of the coworking products (a coworker is a member), with the
+// partners' recent hand-made invoices for those products and, for
+// companies, their contacts' email hashes. Read-only.
+func BuildMembershipSnapshot(membershipProducts, coworkingProducts []MembershipProduct, odooURL, login, password, salt string) (MembershipSnapshot, error) {
+	products := append(append([]MembershipProduct{}, membershipProducts...), coworkingProducts...)
 	db := dbFromURL(odooURL)
 	empty := MembershipSnapshot{Provider: Source, FetchedAt: time.Now().UTC().Format(time.RFC3339)}
 
@@ -197,7 +225,7 @@ func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, passw
 	partnerMap := map[int]map[string]interface{}{}
 	if len(partnerIDs) > 0 {
 		pRaw, err := exec(odooURL, db, uid, password, "res.partner", "read", []interface{}{mapKeys(partnerIDs)}, map[string]interface{}{
-			"fields": []string{"id", "name", "email", "is_company"},
+			"fields": []string{"id", "name", "email", "is_company", "commercial_partner_id"},
 		})
 		if err == nil {
 			var partners []map[string]interface{}
@@ -254,10 +282,86 @@ func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, passw
 		}
 	}
 
-	return buildMembershipSnapshot(products, odooURL, salt, orders, partnerMap, invoiceMap, orderToTemplate), nil
+	extras := MembershipExtras{ContactEmails: map[int][]string{}, PartnerInvoices: map[int][]map[string]interface{}{}}
+	companyIDs := map[int]bool{}
+	commercialIDs := map[int]bool{}
+	for id, p := range partnerMap {
+		if isCo, _ := p["is_company"].(bool); isCo {
+			companyIDs[id] = true
+		}
+		commercialIDs[commercialPartnerID(p, id)] = true
+	}
+	if len(companyIDs) > 0 {
+		cRaw, err := exec(odooURL, db, uid, password, "res.partner", "search_read", []interface{}{[]interface{}{
+			[]interface{}{"parent_id", "in", mapKeys(companyIDs)},
+			[]interface{}{"email", "!=", false},
+		}}, map[string]interface{}{"fields": []string{"id", "parent_id", "email"}})
+		if err != nil {
+			return empty, fmt.Errorf("contact search: %w", err)
+		}
+		var contacts []map[string]interface{}
+		_ = json.Unmarshal(cRaw, &contacts)
+		for _, c := range contacts {
+			parent, ok := c["parent_id"].([]interface{})
+			email, _ := c["email"].(string)
+			if !ok || len(parent) == 0 || strings.TrimSpace(email) == "" {
+				continue
+			}
+			pid := int(parent[0].(float64))
+			extras.ContactEmails[pid] = append(extras.ContactEmails[pid], email)
+		}
+	}
+	if len(commercialIDs) > 0 {
+		since := time.Now().AddDate(0, 0, -ManualInvoiceLookbackDays).Format("2006-01-02")
+		mRaw, err := exec(odooURL, db, uid, password, "account.move", "search_read", []interface{}{[]interface{}{
+			[]interface{}{"move_type", "=", "out_invoice"},
+			[]interface{}{"state", "=", "posted"},
+			[]interface{}{"payment_state", "in", []string{"paid", "in_payment"}},
+			[]interface{}{"commercial_partner_id", "in", mapKeys(commercialIDs)},
+			[]interface{}{"invoice_line_ids.product_id", "in", ppIDsIface},
+			[]interface{}{"invoice_date", ">=", since},
+		}}, map[string]interface{}{"fields": []string{"id", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "state", "payment_reference", "commercial_partner_id"}})
+		if err != nil {
+			return empty, fmt.Errorf("partner invoice search: %w", err)
+		}
+		var moves []map[string]interface{}
+		_ = json.Unmarshal(mRaw, &moves)
+		for _, mv := range moves {
+			ref, ok := mv["commercial_partner_id"].([]interface{})
+			if !ok || len(ref) == 0 {
+				continue
+			}
+			cid := int(ref[0].(float64))
+			extras.PartnerInvoices[cid] = append(extras.PartnerInvoices[cid], mv)
+		}
+	}
+
+	return buildMembershipSnapshot(products, odooURL, salt, orders, partnerMap, invoiceMap, orderToTemplate, extras), nil
 }
 
-func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string, orders []map[string]interface{}, partnerMap, invoiceMap map[int]map[string]interface{}, orderToTemplate map[int]int) MembershipSnapshot {
+// commercialPartnerID: the partner's commercial entity (its company), or
+// the partner itself.
+func commercialPartnerID(partner map[string]interface{}, partnerID int) int {
+	if ref, ok := partner["commercial_partner_id"].([]interface{}); ok && len(ref) > 0 {
+		if f, ok := ref[0].(float64); ok && f > 0 {
+			return int(f)
+		}
+	}
+	return partnerID
+}
+
+func invoiceFromRecord(id int, inv map[string]interface{}) MembershipInvoice {
+	d, _ := inv["invoice_date"].(string)
+	due, _ := inv["invoice_date_due"].(string)
+	st, _ := inv["state"].(string)
+	ps, _ := inv["payment_state"].(string)
+	amt, _ := inv["amount_total"].(float64)
+	res, _ := inv["amount_residual"].(float64)
+	ref, _ := inv["payment_reference"].(string)
+	return MembershipInvoice{ID: id, Date: d, DueDate: due, State: st, PaymentState: ps, Amount: amt, Residual: res, PaymentReference: ref}
+}
+
+func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string, orders []map[string]interface{}, partnerMap, invoiceMap map[int]map[string]interface{}, orderToTemplate map[int]int, extras MembershipExtras) MembershipSnapshot {
 	var subs []MembershipSubscription
 	for _, order := range orders {
 		orderID := int(order["id"].(float64))
@@ -308,15 +412,44 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 				if inv == nil {
 					continue
 				}
-				d, _ := inv["invoice_date"].(string)
-				due, _ := inv["invoice_date_due"].(string)
-				st, _ := inv["state"].(string)
-				ps, _ := inv["payment_state"].(string)
-				amt, _ := inv["amount_total"].(float64)
-				res, _ := inv["amount_residual"].(float64)
-				ref, _ := inv["payment_reference"].(string)
-				invoices = append(invoices, MembershipInvoice{ID: int(iid.(float64)), Date: d, DueDate: due, State: st, PaymentState: ps, Amount: amt, Residual: res, PaymentReference: ref})
+				invoices = append(invoices, invoiceFromRecord(int(iid.(float64)), inv))
 			}
+		}
+		// The partner's other paid invoices for these products, minus the
+		// subscription's own (all of them, paid or not).
+		ownInvoice := map[int]bool{}
+		for _, id := range floatList(order["invoice_ids"]) {
+			ownInvoice[id] = true
+		}
+		var manualInvoices []MembershipInvoice
+		for _, mv := range extras.PartnerInvoices[commercialPartnerID(partner, partnerID)] {
+			f, ok := mv["id"].(float64)
+			if !ok || ownInvoice[int(f)] {
+				continue
+			}
+			ownInvoice[int(f)] = true // dedupe
+			manualInvoices = append(manualInvoices, invoiceFromRecord(int(f), mv))
+		}
+		sort.Slice(manualInvoices, func(i, j int) bool {
+			if manualInvoices[i].Date != manualInvoices[j].Date {
+				return manualInvoices[i].Date < manualInvoices[j].Date
+			}
+			return manualInvoices[i].ID < manualInvoices[j].ID
+		})
+		var contactHashes []string
+		if isCompany {
+			seenHash := map[string]bool{emailHash: true}
+			for _, ce := range extras.ContactEmails[partnerID] {
+				if strings.TrimSpace(ce) == "" {
+					continue
+				}
+				h := hashEmail(ce, salt)
+				if !seenHash[h] {
+					seenHash[h] = true
+					contactHashes = append(contactHashes, h)
+				}
+			}
+			sort.Strings(contactHashes)
 		}
 
 		recurringMonthly, _ := order["recurring_monthly"].(float64)
@@ -375,6 +508,8 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 			OdooPartnerID:      partnerID,
 			IsCompany:          isCompany,
 			Invoices:           invoices,
+			ManualInvoices:     manualInvoices,
+			ContactEmailHashes: contactHashes,
 		})
 	}
 

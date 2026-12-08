@@ -40,6 +40,10 @@ type MemberAccounts struct {
 	// Masked email (providers.EmailHint, "x…@gmail.com"): lets a member
 	// recognise their membership. Members and stewards tiers only.
 	EmailHint string `json:"emailHint,omitempty"`
+	// ContactEmailHashes: salted email hashes of a member organisation's
+	// contacts (Odoo child partners), so the website recognises a contact
+	// of a member organisation. Members and stewards tiers only.
+	ContactEmailHashes []string `json:"contactEmailHashes,omitempty"`
 }
 
 type Member struct {
@@ -68,7 +72,9 @@ type Member struct {
 	CancelsOn     *string `json:"cancelsOn"`
 	OdooPartnerID int     `json:"odooPartnerId,omitempty"` // stewards only
 	// StatusReason: why grace or lapsed — payment_failed, paused, ended
-	// (the reminder sent); stewards only.
+	// (the reminder sent) — or, for active, invoiced_by_hand (a closed
+	// Odoo subscription kept active by recent hand-made invoices);
+	// stewards only.
 	StatusReason string `json:"statusReason,omitempty"`
 	// PaymentReference: the open invoice's structured communication;
 	// StripeCustomerID: for the renew link. Stewards only.
@@ -126,6 +132,10 @@ type providerSubscription struct {
 	StripeCustomerID string                         `json:"stripeCustomerId,omitempty"`
 	CancelsOn        string                         `json:"cancelsOn,omitempty"`
 	Invoices         []odoosource.MembershipInvoice `json:"invoices,omitempty"`
+	// ManualInvoices: the partner's paid invoices for a membership or
+	// coworking product outside the subscription (invoiced by hand).
+	ManualInvoices     []odoosource.MembershipInvoice `json:"manualInvoices,omitempty"`
+	ContactEmailHashes []string                       `json:"contactEmailHashes,omitempty"`
 }
 
 type providerSnapshot struct {
@@ -611,15 +621,15 @@ func mustAtoi(value string) int {
 
 func buildOdooSnapshot(settings *Settings, odooURL, login, password, salt string) (providerSnapshot, error) {
 	empty := providerSnapshot{Provider: "odoo", FetchedAt: time.Now().UTC().Format(time.RFC3339)}
-	products := make([]odoosource.MembershipProduct, len(settings.Membership.Odoo.Products))
-	for i, product := range settings.Membership.Odoo.Products {
-		products[i] = odoosource.MembershipProduct{
-			ID:       product.ID,
-			Name:     product.Name,
-			Interval: product.Interval,
+	toProducts := func(in []OdooProduct) []odoosource.MembershipProduct {
+		out := make([]odoosource.MembershipProduct, len(in))
+		for i, product := range in {
+			out[i] = odoosource.MembershipProduct{ID: product.ID, Name: product.Name, Interval: product.Interval}
 		}
+		return out
 	}
-	snap, err := odoosource.BuildMembershipSnapshot(products, odooURL, login, password, salt)
+	snap, err := odoosource.BuildMembershipSnapshot(toProducts(settings.Membership.Odoo.Products),
+		toProducts(settings.Membership.Odoo.CoworkingProducts), odooURL, login, password, salt)
 	if err != nil {
 		return empty, err
 	}
