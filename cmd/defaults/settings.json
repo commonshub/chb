@@ -49,6 +49,23 @@
           "name": "Yearly Non-Profit Membership",
           "interval": "year"
         }
+      ],
+      "coworkingProducts": [
+        {
+          "id": 96,
+          "name": "Coworker",
+          "interval": "month"
+        },
+        {
+          "id": 289,
+          "name": "Coworking",
+          "interval": "month"
+        },
+        {
+          "id": 256,
+          "name": "Coworking Room",
+          "interval": "month"
+        }
       ]
     }
   },

@@ -69,7 +69,8 @@ func topContributorsFileForAudience(f TopContributorsFile, a Audience) TopContri
 
 // membersFileForAudience: public sees the summary only (counts, MRR);
 // members see who is a member and on which plan, with the salted email
-// hash (the website matches a member's dashboard by it) but without Stripe
+// hash (the website matches a member's dashboard by it) and an
+// organisation's contacts' hashes (accounts.contactEmailHashes), but without Stripe
 // dashboard links or payment urls; stewards everything.
 func membersFileForAudience(f MembersOutputFile, a Audience) MembersOutputFile {
 	switch a {
@@ -98,7 +99,7 @@ func membersFileForAudience(f MembersOutputFile, a Audience) MembersOutputFile {
 		return out
 	default:
 		// Public: the counts, and organisations in good standing by name.
-		// Individuals are never listed.
+		// Individuals are never listed, and no hashes (email, contacts).
 		out := f
 		out.Mismatches = nil
 		out.Members = []Member{}

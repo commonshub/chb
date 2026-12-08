@@ -362,6 +362,11 @@ type MembershipSettings struct {
 // Database is derived from the ODOO_URL hostname.
 type OdooSettings struct {
 	Products []OdooProduct `json:"products"`
+	// CoworkingProducts: coworking product templates. A coworking
+	// subscription is a membership, and a paid invoice with one of these
+	// (or a membership product) keeps a closed subscription active when it
+	// is invoiced by hand (members_status.go).
+	CoworkingProducts []OdooProduct `json:"coworkingProducts,omitempty"`
 }
 
 // OdooProduct represents an Odoo subscription product
