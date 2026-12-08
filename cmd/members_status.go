@@ -11,8 +11,9 @@ package cmd
 //     Except when invoiced by hand: an Odoo subscription that would be
 //     lapsed stays active (reason invoiced_by_hand) while its partner, or
 //     the partner's company, has a posted, paid customer invoice for a
-//     membership or coworking product dated within the last 62 days
-//     (manualInvoices); it lapses 62 days after the last one.
+//     membership product dated within the last 62 days (manualInvoices);
+//     it lapses 62 days after the last one. Only membership products
+//     count: being a customer (coworking, rooms, …) is not membership.
 //
 // The status depends on the date, so it is computed at generate time from
 // the raw snapshot (providers/odoo/…/subscriptions.json), for the month's
@@ -231,11 +232,6 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 	seen := map[string]Member{}
 	odooStatus := map[string]string{}
 	odooURL := map[string]string{}
-	// A lapsed coworking subscription says nothing about the membership:
-	// it does not hide a Stripe membership (weakOdoo). Every other Odoo
-	// subscription is the source of truth for its member (strongOdoo).
-	strongOdoo := map[string]bool{}
-	weakOdoo := map[string]bool{}
 	for _, sub := range odooSubs {
 		status, since, graceEnds, reason, payRef := odooMemberStatusDetail(sub, refDate)
 		// A member who lapsed before this month is not one of its members.
@@ -243,21 +239,14 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 			continue
 		}
 		key := sub.EmailHash
-		if sub.Coworking && status == "lapsed" {
-			weakOdoo[key] = true
-		} else {
-			strongOdoo[key] = true
-		}
 		if prev, ok := seen[key]; ok && statusRank(prev.Status) >= statusRank(status) {
 			continue // several subscriptions: keep the best standing
 		}
 		m := toMember(sub, status, since, graceEnds)
 		m.StatusReason, m.PaymentReference = reason, payRef
 		seen[key] = m
+		odooStatus[key] = status
 		odooURL[key] = sub.SubscriptionURL
-	}
-	for key := range strongOdoo {
-		odooStatus[key] = seen[key].Status
 	}
 
 	var mismatches []MemberMismatch
@@ -291,7 +280,7 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 			}
 			continue
 		}
-		if _, ok := seen[key]; ok && !(weakOdoo[key] && !strongOdoo[key] && status != "lapsed") {
+		if _, ok := seen[key]; ok {
 			continue
 		}
 		if status != "lapsed" {

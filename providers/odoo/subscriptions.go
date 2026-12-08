@@ -23,8 +23,6 @@ type MembershipProduct struct {
 	ID       int
 	Name     string
 	Interval string
-	// Coworking: a coworking product (settings coworkingProducts).
-	Coworking bool
 }
 
 type MembershipAmount struct {
@@ -68,7 +66,7 @@ type MembershipSubscription struct {
 	IsCompany     bool                `json:"isCompany,omitempty"` // the Odoo partner is a company (not the plan)
 	Invoices      []MembershipInvoice `json:"invoices,omitempty"`
 	// ManualInvoices: recent paid customer invoices of the partner (or its
-	// commercial company) with a membership or coworking product line that
+	// commercial company) with a membership product line that
 	// are not invoices of this subscription — a membership invoiced by
 	// hand after the subscription was closed keeps it active.
 	ManualInvoices []MembershipInvoice `json:"manualInvoices,omitempty"`
@@ -76,9 +74,6 @@ type MembershipSubscription struct {
 	// partner's child contacts, so a contact of a member organisation is
 	// recognised by email. Never plain emails.
 	ContactEmailHashes []string `json:"contactEmailHashes,omitempty"`
-	// Coworking: the subscription is for a coworking product. A lapsed
-	// coworking subscription does not override a Stripe membership.
-	Coworking bool `json:"coworking,omitempty"`
 }
 
 // ManualInvoiceLookbackDays: how far back the snapshot looks for invoices
@@ -90,7 +85,7 @@ type MembershipExtras struct {
 	// ContactEmails: company partner id → its child contacts' emails.
 	ContactEmails map[int][]string
 	// PartnerInvoices: commercial partner id → its paid customer invoices
-	// with a membership or coworking product line (account.move records).
+	// with a membership product line (account.move records).
 	PartnerInvoices map[int][]map[string]interface{}
 }
 
@@ -129,15 +124,11 @@ type rpcResponse struct {
 var sourceEmailPattern = regexp.MustCompile(`(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b`)
 
 // BuildMembershipSnapshot fetches the subscriptions of the membership
-// products and of the coworking products (a coworker is a member), with the
-// partners' recent hand-made invoices for those products and, for
-// companies, their contacts' email hashes. Read-only.
-func BuildMembershipSnapshot(membershipProducts, coworkingProducts []MembershipProduct, odooURL, login, password, salt string) (MembershipSnapshot, error) {
-	products := append([]MembershipProduct{}, membershipProducts...)
-	for _, p := range coworkingProducts {
-		p.Coworking = true
-		products = append(products, p)
-	}
+// products, with the partners' recent hand-made invoices for those products
+// and, for companies, their contacts' email hashes. Read-only. Only
+// membership products count: being a customer (coworking, rooms, …) does
+// not make anyone a member.
+func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, password, salt string) (MembershipSnapshot, error) {
 	db := dbFromURL(odooURL)
 	empty := MembershipSnapshot{Provider: Source, FetchedAt: time.Now().UTC().Format(time.RFC3339)}
 
@@ -398,11 +389,9 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 
 		tmplID := orderToTemplate[orderID]
 		interval := "month"
-		coworking := false
 		for _, product := range products {
 			if product.ID == tmplID {
 				interval = product.Interval
-				coworking = product.Coworking
 				break
 			}
 		}
@@ -521,7 +510,6 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 			Invoices:           invoices,
 			ManualInvoices:     manualInvoices,
 			ContactEmailHashes: contactHashes,
-			Coworking:          coworking,
 		})
 	}
 

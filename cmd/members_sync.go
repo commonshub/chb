@@ -132,12 +132,10 @@ type providerSubscription struct {
 	StripeCustomerID string                         `json:"stripeCustomerId,omitempty"`
 	CancelsOn        string                         `json:"cancelsOn,omitempty"`
 	Invoices         []odoosource.MembershipInvoice `json:"invoices,omitempty"`
-	// ManualInvoices: the partner's paid invoices for a membership or
-	// coworking product outside the subscription (invoiced by hand).
+	// ManualInvoices: the partner's paid invoices for a membership product
+	// outside the subscription (invoiced by hand).
 	ManualInvoices     []odoosource.MembershipInvoice `json:"manualInvoices,omitempty"`
 	ContactEmailHashes []string                       `json:"contactEmailHashes,omitempty"`
-	// Coworking: an Odoo subscription of a coworking product.
-	Coworking bool `json:"coworking,omitempty"`
 }
 
 type providerSnapshot struct {
@@ -630,8 +628,7 @@ func buildOdooSnapshot(settings *Settings, odooURL, login, password, salt string
 		}
 		return out
 	}
-	snap, err := odoosource.BuildMembershipSnapshot(toProducts(settings.Membership.Odoo.Products),
-		toProducts(settings.Membership.Odoo.CoworkingProducts), odooURL, login, password, salt)
+	snap, err := odoosource.BuildMembershipSnapshot(toProducts(settings.Membership.Odoo.Products), odooURL, login, password, salt)
 	if err != nil {
 		return empty, err
 	}
