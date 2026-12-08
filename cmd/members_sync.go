@@ -136,6 +136,8 @@ type providerSubscription struct {
 	// coworking product outside the subscription (invoiced by hand).
 	ManualInvoices     []odoosource.MembershipInvoice `json:"manualInvoices,omitempty"`
 	ContactEmailHashes []string                       `json:"contactEmailHashes,omitempty"`
+	// Coworking: an Odoo subscription of a coworking product.
+	Coworking bool `json:"coworking,omitempty"`
 }
 
 type providerSnapshot struct {
