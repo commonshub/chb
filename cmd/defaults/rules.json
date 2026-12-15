@@ -1214,6 +1214,16 @@
   },
   {
     "match": {
+      "description": "*loan*",
+      "direction": "in"
+    },
+    "assign": {
+      "category": "loan"
+    },
+    "note": "Money lent to us, memo \"Loan\" (two EURe loans of €10,000, December 2026; Odoo books them on 17400). A liability, not income: no VAT. Not override: an annotation or a processor's category still wins, and Odoo's 17x booking gives the same category."
+  },
+  {
+    "match": {
       "description": "*donation*"
     },
     "assign": {

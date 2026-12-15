@@ -20,7 +20,7 @@ func TestStampVATOnIncomingDefaultsTo21Percent(t *testing.T) {
 }
 
 func TestStampVATSkipsExemptCategories(t *testing.T) {
-	for _, cat := range []string{"rent", "donation", "membership"} {
+	for _, cat := range []string{"rent", "donation", "membership", "loan", "debt", "third_party", "internal_transfer", "opening_balance", "refund", "vat", "grant", "subsidy"} {
 		tx := TransactionEntry{
 			Type:        "CREDIT",
 			Currency:    "EUR",
