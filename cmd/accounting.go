@@ -194,10 +194,27 @@ const vatRate = 0.21
 // vatExemptCategories never get a vatAmount stamped on them: rent doesn't
 // invoke VAT (or VAT is paid separately on the landlord side), donations
 // have no taxable consideration, memberships are exempt.
+//
+// Nor does money that is not a sale at all: a loan received or a debt
+// token bought is a liability (VAT, if any, falls due when the token is
+// redeemed for something), money held for a third party is theirs, a
+// transfer between our own accounts or an opening balance moves nothing,
+// a refund gives money back, a VAT refund is the State's, and grants and
+// subsidies buy nothing in return.
 var vatExemptCategories = map[string]struct{}{
 	"rent":       {},
 	"donation":   {},
 	"membership": {},
+
+	"loan":              {},
+	"debt":              {},
+	"third_party":       {},
+	"internal_transfer": {},
+	"opening_balance":   {},
+	"refund":            {},
+	"vat":               {},
+	"grant":             {},
+	"subsidy":           {},
 }
 
 // stampVAT computes metadata.vatAmount for incoming EUR/EURe transactions

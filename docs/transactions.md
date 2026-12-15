@@ -40,6 +40,7 @@ other side) + the sign of `amount`.
 | `metadata.description` | string | Free-text description (Stripe BT description, Monerium memo, KBC narration). Used by `description:` rules. Does NOT carry sender/receiver names. |
 | `metadata.direction` | string | For `INTERNAL`/`TRANSFER` only: `CREDIT` or `DEBIT` — the per-account direction. Redundant with `sign(amount)` but kept for legibility. |
 | `metadata.kind` | string | Provider-native classifier (Stripe `reporting_category`: `charge`/`fee`/`payout`/`refund`/…). |
+| `metadata.vatAmount` | number | Estimated VAT in an incoming EUR/EURe payment: 21% of the gross, VAT included (`stampVAT`, `cmd/accounting.go`). Not stamped on rent, donations, memberships, nor on money that is not a sale: `loan`, `debt`, `third_party`, `internal_transfer`, `opening_balance`, `refund`, `vat`, `grant`, `subsidy`. Monthly reports sum it. |
 | `tags` | `[][]string` | Nostr-style flat tag list (`[["category","food"], …]`). Mirrors what's in `metadata` for downstream Nostr publishing. |
 | `spread` | `[]SpreadEntry` | Per-month allocation when amortising — see [txspread.md](txspread.md). |
 
