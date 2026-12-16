@@ -18,6 +18,8 @@ The `description` field has per-target evaluation: on transactions it matches `m
 
 **Override order.** Rules run in file order and every match applies. A fallback field is set by the first rule that has a value for it; an `override` rule replaces it, so among override rules the **last** match wins. A block of override rules is therefore written from the lowest to the highest priority.
 
+**Odoo's collective wins.** A bank transaction whose journal entry is tagged on Odoo's Collective plan takes that collective, whatever the rules say (even `override` rules); only a trusted Nostr annotation beats it. The rule's value is kept as `metadata.ruleCollective`. See [tagging.md](tagging.md).
+
 **Notes.** `note` documents why a rule exists (the booking it mirrors, the invoice it settles, who decided). It is never applied to a record. The `2023-2024 review (WinBooks)` rules at the top and bottom of `rules.json` carry the decisions of the 2023–2024 reconciliation; all are limited to `"before": "2025-01-01"`.
 
 Lives at `$APP_DATA_DIR/settings/rules.json`. Schema (simplified):

@@ -17,8 +17,8 @@ import (
 // odooJournalLinesSchemaVersion: bumped when a line gains a field the
 // incremental refresh would never backfill on unchanged lines; an older
 // cache is refetched in full once. 2: counterpartReconciled.
-// 3: documentMatched.
-const odooJournalLinesSchemaVersion = 3
+// 3: documentMatched. 4: analytic / otherAnalytic.
+const odooJournalLinesSchemaVersion = 4
 
 type OdooJournalLinesFile struct {
 	SchemaVersion int             `json:"schemaVersion"`
@@ -55,6 +55,11 @@ type OdooCacheLine struct {
 	IsReconciled    bool                   `json:"isReconciled,omitempty"`
 	Narration       string                 `json:"narration,omitempty"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
+	// Analytic: the counterpart line's analytic_distribution (analytic
+	// account id → percentage); OtherAnalytic: the move's other lines',
+	// merged. generate reads the collective from them (odoo_collective.go).
+	Analytic      map[int]float64 `json:"analytic,omitempty"`
+	OtherAnalytic map[int]float64 `json:"otherAnalytic,omitempty"`
 }
 
 func writeOdooJournalLinesCache(creds *OdooCredentials, uid int, journalID int) (int, error) {
@@ -203,6 +208,8 @@ func fetchOdooJournalLinesSince(creds *OdooCredentials, uid int, journalID int, 
 			CounterpartType:       counterpart.AccountType,
 			CounterpartReconciled: counterpart.Reconciled,
 			DocumentMatched:       counterpart.DocumentMatched,
+			Analytic:              counterpart.Analytic,
+			OtherAnalytic:         counterpart.OtherAnalytic,
 			Date:                  odooString(row["date"]),
 			PaymentRef:            odooString(row["payment_ref"]),
 			UniqueImportID:        odooString(row["unique_import_id"]),
@@ -374,6 +381,8 @@ func fetchOdooJournalLinesForCacheFull(creds *OdooCredentials, uid int, journalI
 			CounterpartType:       counterpart.AccountType,
 			CounterpartReconciled: counterpart.Reconciled,
 			DocumentMatched:       counterpart.DocumentMatched,
+			Analytic:              counterpart.Analytic,
+			OtherAnalytic:         counterpart.OtherAnalytic,
 			Date:                  odooString(row["date"]),
 			PaymentRef:            odooString(row["payment_ref"]),
 			UniqueImportID:        odooString(row["unique_import_id"]),
@@ -423,6 +432,8 @@ func fetchOdooJournalLinesForCache(creds *OdooCredentials, uid int, journalID in
 			CounterpartType:       counterpart.AccountType,
 			CounterpartReconciled: counterpart.Reconciled,
 			DocumentMatched:       counterpart.DocumentMatched,
+			Analytic:              counterpart.Analytic,
+			OtherAnalytic:         counterpart.OtherAnalytic,
 			Date:                  odooString(row["date"]),
 			PaymentRef:            odooString(row["payment_ref"]),
 			UniqueImportID:        odooString(row["unique_import_id"]),

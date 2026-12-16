@@ -65,6 +65,7 @@ type odooTxCategorizer struct {
 	prefixes     []categoryPrefix
 	products     []categoryProduct
 	slugs        map[string]bool
+	collectives  map[int]string // Collective-plan analytic account id → slug (odoo_collective.go)
 }
 
 type categoryProduct struct{ glob, slug string }
@@ -235,6 +236,7 @@ func newOdooTxCategorizer(dataDir string) *odooTxCategorizer {
 	if len(lines) == 0 {
 		return nil
 	}
+	o.collectives = odooCollectiveAccounts()
 	for _, l := range lines {
 		o.lineByID[l.ID] = l
 		if l.UniqueImportID != "" {

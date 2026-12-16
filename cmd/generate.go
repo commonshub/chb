@@ -3132,6 +3132,8 @@ func generateTransactionsGo(dataDir, year, month string, settings *Settings) int
 	// Indexes of transactions whose category a trusted annotation set; the
 	// bridge pairing below leaves them alone.
 	annotatedCategory := map[int]bool{}
+	// …and whose collective one set: Odoo's tag does not override those.
+	annotatedCollective := map[int]bool{}
 
 	// Apply enrichment priority chain: Nostr > CSV > Odoo > Local rules
 	if settings != nil {
@@ -3188,6 +3190,7 @@ func generateTransactionsGo(dataDir, year, month string, settings *Settings) int
 					}
 					if ann.Collective != "" {
 						tx.Collective = ann.Collective
+						annotatedCollective[i] = true
 					}
 					if ann.Event != "" {
 						tx.Event = ann.Event
@@ -3312,6 +3315,22 @@ func generateTransactionsGo(dataDir, year, month string, settings *Settings) int
 	for i := range transactions {
 		if c := CanonicalCollectiveSlug(transactions[i].Collective); c != transactions[i].Collective {
 			transactions[i].Collective = c
+		}
+	}
+
+	// 4c. Collective from Odoo — a bank transaction whose journal entry is
+	// tagged on Odoo's Collective plan takes that collective over the
+	// rules' (odoo_collective.go, docs/tagging.md). A trusted annotation
+	// still wins. Before the mapping, so account_code/partner_id follow it.
+	if oc := odooTxCategorizerFor(dataDir); oc != nil {
+		changed := 0
+		for i := range transactions {
+			if !annotatedCollective[i] && oc.applyCollective(&transactions[i]) {
+				changed++
+			}
+		}
+		if changed > 0 {
+			fmt.Printf("    %s↺ %s took their collective from Odoo%s\n", Fmt.Dim, Pluralize(changed, "transaction", ""), Fmt.Reset)
 		}
 	}
 

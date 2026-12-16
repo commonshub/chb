@@ -110,6 +110,7 @@ Settings live under `$APP_DATA_DIR/settings/` (default `~/.chb/settings`):
 - [docs/providers.md](docs/providers.md) — how to add a new source provider.
 - [docs/processors.md](docs/processors.md) — cross-provider enrichment.
 - [docs/rules.md](docs/rules.md) — `rules.json` + `odoo_mapping.json` schemas.
+- [docs/tagging.md](docs/tagging.md) — how to tag lines in Odoo (collective and category); Odoo's collective tag wins over the rules.
 - [docs/accounts.md](docs/accounts.md) — `accounts.json` schema.
 - [docs/testing.md](docs/testing.md) — test layout + smoke tests.
 - [docs/cookbook.md](docs/cookbook.md) — copy-pasteable recipes for common ops.

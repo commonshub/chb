@@ -3583,6 +3583,12 @@ type counterpartMoveLineInfo struct {
 	// (fully or partly) — the payment settles a document even when another
 	// counterpart (a suspense remainder) comes first.
 	DocumentMatched bool
+	// Analytic: the counterpart line's analytic_distribution (account id →
+	// percentage). OtherAnalytic: those of the move's other lines (the bank
+	// side), merged — someone tagging a bank entry by hand in Odoo often puts
+	// the tag on the bank account line rather than on the counterpart.
+	Analytic      map[int]float64
+	OtherAnalytic map[int]float64
 }
 
 func fetchCounterpartAccountIDsByMoveID(creds *OdooCredentials, uid int, moveIDs []int) (map[int]int, error) {
@@ -3602,12 +3608,20 @@ func fetchCounterpartMoveLinesByMoveID(creds *OdooCredentials, uid int, moveIDs 
 	}
 	rows, err := odooSearchReadAllMaps(creds, uid, "account.move.line",
 		[]interface{}{[]interface{}{"move_id", "in", intsToInterfaces(moveIDs)}},
-		[]string{"id", "move_id", "account_id", "account_type", "reconciled", "matched_debit_ids", "matched_credit_ids"},
+		[]string{"id", "move_id", "account_id", "account_type", "reconciled", "matched_debit_ids", "matched_credit_ids", "analytic_distribution"},
 		"id asc")
 	if err != nil {
 		return result, err
 	}
 	docMatched := map[int]bool{}
+	other := map[int]map[int]float64{}
+	defer func() {
+		for moveID, dist := range other {
+			info := result[moveID]
+			info.OtherAnalytic = dist
+			result[moveID] = info
+		}
+	}()
 	for _, row := range rows {
 		moveID := odooFieldID(row["move_id"])
 		if moveID <= 0 {
@@ -3618,18 +3632,26 @@ func fetchCounterpartMoveLinesByMoveID(creds *OdooCredentials, uid int, moveIDs 
 			(odooBool(row["reconciled"]) || len(odooIDList(row["matched_debit_ids"])) > 0 || len(odooIDList(row["matched_credit_ids"])) > 0) {
 			docMatched[moveID] = true
 		}
-		if result[moveID].AccountID > 0 {
+		dist := analyticDistributionMap(row["analytic_distribution"])
+		if result[moveID].AccountID > 0 || t == "asset_cash" || t == "liability_credit_card" {
+			for id, pct := range dist {
+				if other[moveID] == nil {
+					other[moveID] = map[int]float64{}
+				}
+				other[moveID][id] = math.Max(other[moveID][id], pct)
+			}
 			continue
 		}
-		if t == "asset_cash" || t == "liability_credit_card" {
-			continue
-		}
-		result[moveID] = counterpartMoveLineInfo{
+		info := counterpartMoveLineInfo{
 			LineID:      odooInt(row["id"]),
 			AccountID:   odooFieldID(row["account_id"]),
 			AccountType: t,
 			Reconciled:  odooBool(row["reconciled"]),
 		}
+		if len(dist) > 0 {
+			info.Analytic = dist
+		}
+		result[moveID] = info
 	}
 	for moveID, ok := range docMatched {
 		info := result[moveID]

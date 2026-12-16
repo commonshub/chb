@@ -133,6 +133,10 @@ type odooCategorizeLine struct {
 	Narration            string
 	ImportID             string
 	AnalyticDistribution map[int]float64
+	// OtherAnalytic: the analytic distributions of the move's other lines
+	// (the bank line), merged. A collective tagged there by hand counts as
+	// Odoo's collective too (odoo_collective.go).
+	OtherAnalytic map[int]float64
 	// AccountID is the GL account currently on the counterpart line.
 	// Used to detect drift from the mapping-driven account so categorize
 	// can re-apply OdooMapping.Set.AccountCode (e.g. when a description-
@@ -207,6 +211,18 @@ func loadOdooCategorizeLines(creds *OdooCredentials, uid int, journalID int) ([]
 		moveID := odooFieldID(row["move_id"])
 		stmtAmount := odooFloat(row["amount"])
 		mlID, dist, accountID := pickCategorizeCounterpart(moveLines[moveID], stmtAmount)
+		var other map[int]float64
+		for _, ml := range moveLines[moveID] {
+			if odooInt(ml["id"]) == mlID {
+				continue
+			}
+			for id, pct := range analyticDistributionMap(ml["analytic_distribution"]) {
+				if other == nil {
+					other = map[int]float64{}
+				}
+				other[id] = math.Max(other[id], pct)
+			}
+		}
 		out = append(out, odooCategorizeLine{
 			StatementLineID:      odooInt(row["id"]),
 			MoveLineID:           mlID,
@@ -216,6 +232,7 @@ func loadOdooCategorizeLines(creds *OdooCredentials, uid int, journalID int) ([]
 			Narration:            odooString(row["narration"]),
 			ImportID:             odooString(row["unique_import_id"]),
 			AnalyticDistribution: dist,
+			OtherAnalytic:        other,
 			AccountID:            accountID,
 		})
 	}
@@ -297,6 +314,7 @@ func buildCategorizeJournalPlan(lines []odooCategorizeLine, csvByImportID map[st
 func buildCategorizeJournalPlanWithAnnotations(lines []odooCategorizeLine, csvByImportID map[string]kbcbrusselssource.Transaction, acc *AccountConfig, ctx kbcMergeContext, plans *OdooAnalyticPlansFile, annotations map[string]*TxAnnotation, ledger map[string]string) categorizeJournalPlan {
 	var plan categorizeJournalPlan
 	iban := kbcbrusselssource.NormalizeIBAN(acc.IBAN)
+	collectiveAccounts := collectiveAccountsFrom(plans)
 	for _, line := range lines {
 		uri := BuildIBANTxURI(iban, strconv.Itoa(line.StatementLineID))
 		ann := annotations[uri]
@@ -315,6 +333,14 @@ func buildCategorizeJournalPlanWithAnnotations(lines []odooCategorizeLine, csvBy
 		if ann != nil {
 			var event string
 			applyAnnotation(ann, &csvRow.Category, &csvRow.Collective, &event)
+		}
+		// A collective already tagged in Odoo is Odoo's to keep: the rules
+		// never overwrite it, only a trusted annotation does (docs/tagging.md).
+		if ann == nil || ann.Collective == "" {
+			odooLine := OdooCacheLine{Analytic: line.AnalyticDistribution, OtherAnalytic: line.OtherAnalytic}
+			if c := odooLineCollective(odooLine, collectiveAccounts); c != "" {
+				csvRow.Collective = c
+			}
 		}
 		desired := desiredAnalyticDistribution(csvRow, plans)
 		if len(desired) == 0 && csvRow.Category == "" && csvRow.Collective == "" && csvRow.AccountCode == "" {
