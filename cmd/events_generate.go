@@ -770,9 +770,17 @@ func dedupeFullEvents(events []FullEvent) []FullEvent {
 			k = key{e.URL, e.StartAt[:10], ""}
 		}
 		if idx, ok := idxByKey[k]; ok {
+			// The richer record wins, but the merged event keeps the public
+			// calendar it came from: a Luma event that is also in a room
+			// calendar is still one of our public events.
+			kept, other := out[idx], e
 			if isRicherEvent(e, out[idx]) {
-				out[idx] = e
+				kept, other = e, out[idx]
 			}
+			if kept.CalendarSource != other.CalendarSource && !calendarIsPublic(kept.CalendarSource) && calendarIsPublic(other.CalendarSource) {
+				kept.CalendarSource = other.CalendarSource
+			}
+			out[idx] = kept
 			continue
 		}
 		idxByKey[k] = len(out)

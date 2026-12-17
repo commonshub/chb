@@ -132,6 +132,9 @@ func (c *Client) Login(email, password string) error {
 	return nil
 }
 
+// LoggedIn reports whether Login succeeded.
+func (c *Client) LoggedIn() bool { return c.token != "" }
+
 // Address is Mobilizon's postal address, as read and as written.
 type Address struct {
 	Description string `json:"description,omitempty"`
@@ -246,9 +249,15 @@ type EventInput struct {
 	Tags                     []string
 	PictureMediaUUID         string
 	Status                   string // CONFIRMED or CANCELLED
+	// Category is one of Mobilizon's EventCategory values (MEETING,
+	// LEARNING, …); empty leaves it as it is.
+	Category string
 	// Timezone the event is shown in (e.g. Europe/Brussels). Mobilizon
 	// falls back to UTC, not to the address's time zone.
-	Timezone         string
+	Timezone string
+	// AllDay hides the start and end times: the event shows as dates only.
+	// Sent together with Timezone, which is set on every create and update.
+	AllDay           bool
 	OrganizerActorID string
 	AttributedToID   string
 	// Draft is nil to leave the draft state alone, true to keep the event
@@ -271,6 +280,7 @@ func (in EventInput) variables() map[string]interface{} {
 	set("attributedToId", in.AttributedToID)
 	set("externalParticipationUrl", in.ExternalParticipationURL)
 	set("status", in.Status)
+	set("category", in.Category)
 	if in.Tags != nil {
 		v["tags"] = in.Tags
 	}
@@ -281,7 +291,11 @@ func (in EventInput) variables() map[string]interface{} {
 		v["physicalAddress"] = in.Address
 	}
 	if in.Timezone != "" {
-		v["options"] = map[string]string{"timezone": in.Timezone}
+		v["options"] = map[string]interface{}{
+			"timezone":      in.Timezone,
+			"showStartTime": !in.AllDay,
+			"showEndTime":   !in.AllDay,
+		}
 	}
 	if in.PictureMediaUUID != "" {
 		v["picture"] = map[string]string{"mediaUuid": in.PictureMediaUUID}
@@ -292,13 +306,13 @@ func (in EventInput) variables() map[string]interface{} {
 const eventVarDefs = `$title: String, $description: String, $beginsOn: DateTime, $endsOn: DateTime,
 	$organizerActorId: ID, $attributedToId: ID, $externalParticipationUrl: String, $tags: [String],
 	$physicalAddress: AddressInput, $picture: MediaInput, $draft: Boolean, $status: EventStatus,
-	$options: EventOptionsInput`
+	$category: EventCategory, $options: EventOptionsInput`
 
 const eventArgs = `title: $title, description: $description, beginsOn: $beginsOn, endsOn: $endsOn,
 	organizerActorId: $organizerActorId, attributedToId: $attributedToId,
 	externalParticipationUrl: $externalParticipationUrl, joinOptions: EXTERNAL,
 	tags: $tags, physicalAddress: $physicalAddress, picture: $picture,
-	draft: $draft, status: $status, options: $options, visibility: PUBLIC`
+	draft: $draft, status: $status, category: $category, options: $options, visibility: PUBLIC`
 
 // CreateEvent creates an event and returns it.
 func (c *Client) CreateEvent(in EventInput) (*Event, error) {

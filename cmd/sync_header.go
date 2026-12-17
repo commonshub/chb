@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/CommonsHub/chb/providers/mobilizon"
 )
 
 // SyncHeaderItem is one line in the pull / push / sync header: a
@@ -247,6 +250,15 @@ func pushTargetHeaderItems() []SyncHeaderItem {
 				LastSync: cursorTime("nostr.outbox"),
 			})
 		}
+	}
+
+	// Mobilizon — one row for the group, on a host with its credentials.
+	if cfg := loadMobilizonConfig(); cfg.configured() {
+		var last time.Time
+		if fi, err := os.Stat(mobilizon.PublishedPath(DataDir())); err == nil {
+			last = fi.ModTime()
+		}
+		items = append(items, SyncHeaderItem{Label: "Mobilizon", Scope: "@" + cfg.Group, LastSync: last})
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {
