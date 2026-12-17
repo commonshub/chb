@@ -19,14 +19,27 @@ chb mobilizon push          # asks before writing; --yes when unattended
 
 ## Hourly
 
-On a host with `MOBILIZON_EMAIL` and `MOBILIZON_PASSWORD` set, the hourly
-`chb sync` does all of the above: `chb pull` pulls the group (a failure there
-warns and lets the other providers go on), `chb generate` plans, and
-`chb push` applies the plan, listed in its confirmation as
-"Mobilizon: N event changes". Without the credentials Mobilizon is left out.
+The prod cron line runs `chb pull && chb images sync && chb generate && chb odoo sync --local --yes`.
+With `MOBILIZON_EMAIL` and `MOBILIZON_PASSWORD` set, `chb pull` pulls the
+group (a failure there warns and lets the other providers go on) and
+`chb generate` refreshes the plan. Nothing is pushed until the line has a
+push step:
 
-Before setting them on the host (`chb setup`), do a first run by hand:
-`chb mobilizon push --draft`, check the drafts in Mobilizon, then
+```
+chb pull && chb images sync && chb generate \
+  && { chb mobilizon push --yes || true; } \
+  && chb odoo sync --local --yes
+```
+
+`chb mobilizon push --yes` is safe to add before the credentials are set:
+without them it prints "skipped" and exits 0. With them it applies the plan
+and gives up after 5 minutes on a slow or hung instance. The `|| true` keeps
+a Mobilizon failure from stopping the Odoo sync; the error stays in the cron
+log. A broader `chb push --yes` would push Mobilizon too, but also Odoo
+journals and Nostr: that is a separate decision.
+
+Before setting the credentials on the host (`chb setup`), do a first run by
+hand: `chb mobilizon push --draft`, check the drafts in Mobilizon, then
 `chb mobilizon push`.
 
 ## Configuration

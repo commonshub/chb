@@ -38,8 +38,8 @@ func loadMobilizonConfig() mobilizonConfig {
 	return cfg
 }
 
-// configured: the hourly `chb sync` only touches Mobilizon on a host with
-// the group's credentials.
+// configured: `chb pull`, `chb push` and `chb mobilizon push --yes` only
+// touch Mobilizon on a host with the group's credentials.
 func (c mobilizonConfig) configured() bool {
 	return c.Email != "" && c.Password != ""
 }
@@ -65,7 +65,7 @@ const mobilizonPushTimeout = 5 * time.Minute
 func (c mobilizonConfig) requireCredentials() error {
 	if c.Email == "" || c.Password == "" {
 		return fmt.Errorf("MOBILIZON_EMAIL and MOBILIZON_PASSWORD are not set.\n\n" +
-			"Add them to settings/config.env (or the environment) for an account that is an\n" +
+			"Set them with `chb setup` (or in the environment) for an account that is an\n" +
 			"admin of the group, then re-run.")
 	}
 	return nil
@@ -109,8 +109,8 @@ func printMobilizonHelp() {
   %s--help, -h%s          Show this help
 
 %sCONFIGURATION%s (settings/config.env or environment)
-  MOBILIZON_EMAIL, MOBILIZON_PASSWORD   an admin of the group; with them set,
-                                         the hourly chb sync pulls and pushes too
+  MOBILIZON_EMAIL, MOBILIZON_PASSWORD   an admin of the group (chb setup); with
+                                         them set, chb pull pulls the group too
   MOBILIZON_URL                          default %s
   MOBILIZON_GROUP                        default %s
   MOBILIZON_CALENDARS                    calendars to publish (comma-separated
@@ -120,7 +120,8 @@ func printMobilizonHelp() {
 %sEXAMPLES%s
   %schb calendars sync && chb mobilizon pull && chb mobilizon generate%s
   %schb mobilizon push --draft%s        first run: review the drafts in Mobilizon
-  %schb mobilizon push --yes%s          unattended, e.g. from a timer
+  %schb mobilizon push --yes%s          unattended (the hourly cron): skips without
+                                     credentials, gives up after 5 minutes
 `,
 		f.Bold, f.Reset,
 		f.Bold, f.Reset,

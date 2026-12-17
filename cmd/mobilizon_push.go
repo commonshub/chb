@@ -21,8 +21,23 @@ func MobilizonPush(args []string) error {
 		printMobilizonHelp()
 		return nil
 	}
-	_, err := runMobilizonPush(DataDir(), HasFlag(args, "--dry-run"), HasFlag(args, "--draft"), HasFlag(args, "--yes", "-y"), false)
-	return err
+	dryRun, draft, assumeYes := HasFlag(args, "--dry-run"), HasFlag(args, "--draft"), HasFlag(args, "--yes", "-y")
+	if !assumeYes || dryRun {
+		_, err := runMobilizonPush(DataDir(), dryRun, draft, assumeYes, false)
+		return err
+	}
+	// --yes is the unattended form, as in the hourly cron line. A host
+	// without the credentials (a mirror, or prod before they are set) skips,
+	// so the line can sit in the cron before anyone configures Mobilizon;
+	// and a slow or hung instance cannot hold up the steps after it.
+	if !loadMobilizonConfig().configured() {
+		fmt.Println("  Mobilizon push skipped: MOBILIZON_EMAIL and MOBILIZON_PASSWORD are not set (chb setup).")
+		return nil
+	}
+	return runWithTimeout("Mobilizon push", mobilizonPushTimeout, func() error {
+		_, err := runMobilizonPush(DataDir(), false, draft, true, false)
+		return err
+	})
 }
 
 // loadMobilizonPushPlan reads the plan and adds a publish step for drafts
@@ -327,8 +342,8 @@ func mobilizonPushPreview() (string, int) {
 	return fmt.Sprintf("%s @%s", pending.Instance, pending.Group), len(actions)
 }
 
-// pushMobilizonTarget is the Mobilizon step of `chb push` (and so of the
-// hourly `chb sync`): it applies the plan `chb generate` refreshed.
+// pushMobilizonTarget is the Mobilizon step of `chb push` (and so of
+// `chb sync`): it applies the plan `chb generate` refreshed.
 func pushMobilizonTarget(args []string, dryRun, verbose bool) error {
 	dataDir := DataDir()
 	if !mobilizonPushReady(dataDir) {
