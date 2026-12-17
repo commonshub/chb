@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 // Mobilizon is a target: `pull` mirrors the group's events, `generate` plans
@@ -36,6 +37,30 @@ func loadMobilizonConfig() mobilizonConfig {
 	}
 	return cfg
 }
+
+// configured: the hourly `chb sync` only touches Mobilizon on a host with
+// the group's credentials.
+func (c mobilizonConfig) configured() bool {
+	return c.Email != "" && c.Password != ""
+}
+
+// mobilizonProviderPull is the Mobilizon row of `chb pull`. Mobilizon being
+// down is not a reason to stop the other providers: it warns and goes on.
+func mobilizonProviderPull(args []string) (string, error) {
+	if !loadMobilizonConfig().configured() {
+		return "skipped (MOBILIZON_EMAIL not set)", nil
+	}
+	summary, err := pullMobilizon(DataDir(), Progress)
+	if err != nil {
+		Warnf("Mobilizon pull: %v", err)
+		return "error: " + truncErr(err), nil
+	}
+	return summary, nil
+}
+
+// mobilizonPushTimeout bounds the Mobilizon step of `chb push`: cover
+// uploads for a first run of many events take longer than the usual step.
+const mobilizonPushTimeout = 5 * time.Minute
 
 func (c mobilizonConfig) requireCredentials() error {
 	if c.Email == "" || c.Password == "" {
@@ -84,9 +109,13 @@ func printMobilizonHelp() {
   %s--help, -h%s          Show this help
 
 %sCONFIGURATION%s (settings/config.env or environment)
-  MOBILIZON_EMAIL, MOBILIZON_PASSWORD   an admin of the group (push only)
+  MOBILIZON_EMAIL, MOBILIZON_PASSWORD   an admin of the group; with them set,
+                                         the hourly chb sync pulls and pushes too
   MOBILIZON_URL                          default %s
   MOBILIZON_GROUP                        default %s
+  MOBILIZON_CALENDARS                    calendars to publish (comma-separated
+                                         slugs); default: every public calendar
+  LUMA_API_KEY                           full descriptions and visibility from Luma
 
 %sEXAMPLES%s
   %schb calendars sync && chb mobilizon pull && chb mobilizon generate%s

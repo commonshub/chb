@@ -203,6 +203,15 @@ func providerCommandSpecs() []providerCommandSpec {
 			},
 		},
 		{
+			Name:        "mobilizon",
+			Description: "The Mobilizon group we publish our public events to, and those events from the Luma API. Runs once MOBILIZON_EMAIL and MOBILIZON_PASSWORD are set.",
+			Commands:    []string{"pull", "generate"},
+			// Pull-only here, like Nostr: writes go through
+			// `chb mobilizon push` / `chb push`.
+			Sync:     mobilizonProviderPull,
+			Generate: MobilizonGenerate,
+		},
+		{
 			Name:        "nostr",
 			Description: "Nostr annotations and metadata archives.",
 			Commands:    []string{"pull", "generate"},

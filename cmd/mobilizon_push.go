@@ -21,78 +21,100 @@ func MobilizonPush(args []string) error {
 		printMobilizonHelp()
 		return nil
 	}
-	dryRun := HasFlag(args, "--dry-run")
-	draft := HasFlag(args, "--draft")
-	assumeYes := HasFlag(args, "--yes", "-y")
-	dataDir := DataDir()
+	_, err := runMobilizonPush(DataDir(), HasFlag(args, "--dry-run"), HasFlag(args, "--draft"), HasFlag(args, "--yes", "-y"), false)
+	return err
+}
 
+// loadMobilizonPushPlan reads the plan and adds a publish step for drafts
+// waiting to go live (unless draft mode).
+func loadMobilizonPushPlan(dataDir string, draft bool) (*MobilizonPendingFile, *MobilizonPublishedFile, []MobilizonAction, error) {
 	var pending MobilizonPendingFile
 	if err := mobilizon.ReadJSON(mobilizon.PendingPath(dataDir), &pending); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("nothing planned yet. Run `chb mobilizon pull` and `chb mobilizon generate` first")
+			return nil, nil, nil, fmt.Errorf("nothing planned yet. Run `chb mobilizon pull` and `chb mobilizon generate` first")
 		}
-		return err
+		return nil, nil, nil, err
 	}
 	published, err := loadMobilizonPublished(dataDir)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	actions := pending.Actions
 	if !draft {
 		actions = append(actions, mobilizonDraftsToPublish(published, actions)...)
 	}
+	return &pending, published, actions, nil
+}
+
+// runMobilizonPush applies the plan and returns a one-line summary. quiet,
+// inside `chb push`, drops the per-event status lines: that step has its own,
+// and failures go to its diagnostics.
+func runMobilizonPush(dataDir string, dryRun, draft, assumeYes, quiet bool) (string, error) {
+	p, published, actions, err := loadMobilizonPushPlan(dataDir, draft)
+	if err != nil {
+		return "", err
+	}
+	pending := *p
 
 	printMobilizonPlan(&pending, actions, draft)
 	if len(actions) == 0 {
-		return nil
+		return "nothing to push", nil
 	}
 	if dryRun {
 		fmt.Printf("\n  %s↪ Re-run without --dry-run to apply.%s\n\n", Fmt.Dim, Fmt.Reset)
-		return nil
+		return Pluralize(len(actions), "change", "") + " planned (dry run)", nil
 	}
 	if !assumeYes {
 		if !isInteractiveTTY() {
 			fmt.Printf("\n  %sRefusing to write without --yes on a non-interactive shell.%s\n\n", Fmt.Yellow, Fmt.Reset)
-			return nil
+			return "not applied (needs --yes)", nil
 		}
 		fmt.Printf("\n  %sApply %s on %s @%s?%s [y/N] ", Fmt.Bold, Pluralize(len(actions), "change", ""), pending.Instance, pending.Group, Fmt.Reset)
 		resp, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if r := strings.TrimSpace(strings.ToLower(resp)); r != "y" && r != "yes" {
 			fmt.Println("  Aborted.")
-			return nil
+			return "aborted", nil
 		}
 	}
 
 	cfg := loadMobilizonConfig()
 	if err := cfg.requireCredentials(); err != nil {
-		return err
+		return "", err
 	}
 	if pending.Instance != "" && strings.TrimRight(cfg.URL, "/") != pending.Instance {
-		return fmt.Errorf("the plan is for %s but MOBILIZON_URL is %s. Pull and generate again", pending.Instance, cfg.URL)
+		return "", fmt.Errorf("the plan is for %s but MOBILIZON_URL is %s. Pull and generate again", pending.Instance, cfg.URL)
 	}
 	client := mobilizon.NewClient(cfg.URL)
 	if err := client.Login(cfg.Email, cfg.Password); err != nil {
-		return err
+		return "", err
 	}
 	actorID, err := client.LoggedPersonID()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	fmt.Println()
 	failed := 0
 	for _, a := range actions {
-		sl := NewStatusLine(fmt.Sprintf("%s %s", a.Action, a.Title))
+		var sl *StatusLine
+		if quiet {
+			Progress(fmt.Sprintf("%s %s", a.Action, a.Title))
+		} else {
+			sl = NewStatusLine(fmt.Sprintf("%s %s", a.Action, a.Title))
+		}
 		pub, err := applyMobilizonAction(client, a, published.Events[a.Key], actorID, pending.GroupID, draft, sl)
 		if err != nil {
 			failed++
+			if quiet {
+				Warnf("Mobilizon: %s %q: %v", a.Action, a.Title, err)
+			}
 			sl.Final(StepMark(err, nil), "error: "+err.Error())
 			continue
 		}
 		published.Events[a.Key] = pub
 		if err := mobilizon.WriteJSON(mobilizon.PublishedPath(dataDir), published); err != nil {
 			sl.Final(StepMark(err, nil), "error: "+err.Error())
-			return err
+			return "", err
 		}
 		sl.Final(StepMark(nil, nil), strings.TrimRight(cfg.URL, "/")+"/events/"+pub.UUID)
 	}
@@ -106,10 +128,11 @@ func MobilizonPush(args []string) error {
 	} else {
 		fmt.Printf("\n  Mobilizon: %s\n", summarizeMobilizonPending(next))
 	}
+	applied := Pluralize(len(actions)-failed, "change", "") + " applied"
 	if failed > 0 {
-		return fmt.Errorf("%s failed", Pluralize(failed, "change", ""))
+		return applied, fmt.Errorf("%s failed", Pluralize(failed, "change", ""))
 	}
-	return nil
+	return applied, nil
 }
 
 // mobilizonDraftsToPublish adds a publish step for events we created as
@@ -195,7 +218,9 @@ func applyMobilizonAction(client *mobilizon.Client, a MobilizonAction, pub Mobil
 		ExternalParticipationURL: a.Key,
 		Tags:                     a.Tags,
 		Status:                   "CONFIRMED",
+		Category:                 a.Category,
 		Timezone:                 "Europe/Brussels",
+		AllDay:                   a.AllDay,
 		OrganizerActorID:         actorID,
 		AttributedToID:           groupID,
 	}
@@ -207,6 +232,11 @@ func applyMobilizonAction(client *mobilizon.Client, a MobilizonAction, pub Mobil
 	}
 
 	pictureUUID := pub.PictureUUID
+	if a.Action == "create" {
+		// A new event gets its own upload: the media of an event that was
+		// deleted on Mobilizon may be gone with it.
+		pictureUUID = ""
+	}
 	if a.CoverImage != "" && (a.CoverImage != pub.CoverImage || pictureUUID == "") {
 		sl.SetSubtask("uploading cover")
 		if id, err := uploadMobilizonCover(client, actorID, a.CoverImage, a.Title); err != nil {
@@ -235,6 +265,7 @@ func applyMobilizonAction(client *mobilizon.Client, a MobilizonAction, pub Mobil
 		UUID:        ev.UUID,
 		Title:       a.Title,
 		BeginsOn:    a.BeginsOn,
+		EndsOn:      a.EndsOn,
 		Hash:        a.Hash,
 		CoverImage:  a.CoverImage,
 		PictureUUID: pictureUUID,
@@ -242,8 +273,12 @@ func applyMobilizonAction(client *mobilizon.Client, a MobilizonAction, pub Mobil
 	}, nil
 }
 
+// coverHTTP fetches cover images. Bounded, so a slow image host can't stall
+// an unattended push.
+var coverHTTP = &http.Client{Timeout: 60 * time.Second}
+
 func uploadMobilizonCover(client *mobilizon.Client, actorID, imageURL, title string) (string, error) {
-	resp, err := http.Get(imageURL)
+	resp, err := coverHTTP.Get(imageURL)
 	if err != nil {
 		return "", err
 	}
@@ -266,4 +301,67 @@ func uploadMobilizonCover(client *mobilizon.Client, actorID, imageURL, title str
 	}
 	name := strings.TrimSuffix(path.Base(strings.SplitN(imageURL, "?", 2)[0]), path.Ext(imageURL)) + ext
 	return client.UploadMedia(actorID, name, title, data)
+}
+
+// mobilizonPushReady says whether `chb push` has Mobilizon work to look at:
+// credentials are set and a plan exists.
+func mobilizonPushReady(dataDir string) bool {
+	if !loadMobilizonConfig().configured() {
+		return false
+	}
+	_, err := os.Stat(mobilizon.PendingPath(dataDir))
+	return err == nil
+}
+
+// mobilizonPushPreview is the Mobilizon line of `chb push`'s confirmation:
+// the target and how many changes the push would make.
+func mobilizonPushPreview() (string, int) {
+	dataDir := DataDir()
+	if !mobilizonPushReady(dataDir) {
+		return "", 0
+	}
+	pending, _, actions, err := loadMobilizonPushPlan(dataDir, false)
+	if err != nil {
+		return "", 0
+	}
+	return fmt.Sprintf("%s @%s", pending.Instance, pending.Group), len(actions)
+}
+
+// pushMobilizonTarget is the Mobilizon step of `chb push` (and so of the
+// hourly `chb sync`): it applies the plan `chb generate` refreshed.
+func pushMobilizonTarget(args []string, dryRun, verbose bool) error {
+	dataDir := DataDir()
+	if !mobilizonPushReady(dataDir) {
+		return nil
+	}
+	diag := BeginStepDiagnostics("Mobilizon")
+	sl := NewStatusLine("Mobilizon")
+	SetActiveStatusLine(sl)
+	var summary string
+	push := func() error {
+		return runWithTimeout("Mobilizon push", mobilizonPushTimeout, func() error {
+			var err error
+			// The confirmation of `chb push` covered these changes.
+			summary, err = runMobilizonPush(dataDir, dryRun, HasFlag(args, "--draft"), true, true)
+			return err
+		})
+	}
+	var err error
+	if verbose {
+		err = push()
+	} else {
+		restore := silenceStdout()
+		err = push()
+		restore()
+	}
+	SetActiveStatusLine(nil)
+	if err != nil {
+		diag.Errors = append(diag.Errors, err.Error())
+	}
+	EndStepDiagnostics()
+	if summary == "" && err != nil {
+		summary = "error: " + truncErr(err)
+	}
+	sl.Final(StepMark(err, diag), summary)
+	return err
 }

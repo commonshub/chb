@@ -137,3 +137,24 @@ func TestGroupEventsPagesAndReportsErrors(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestEventInputAllDayAndCategory(t *testing.T) {
+	v := EventInput{Title: "Fair", Timezone: "Europe/Brussels", AllDay: true, Category: "COMMUNITY"}.variables()
+	opts, _ := v["options"].(map[string]interface{})
+	if opts["showStartTime"] != false || opts["showEndTime"] != false || opts["timezone"] != "Europe/Brussels" {
+		t.Fatalf("all-day options = %v", v["options"])
+	}
+	if v["category"] != "COMMUNITY" {
+		t.Fatalf("category = %v", v["category"])
+	}
+	v = EventInput{Title: "Talk", Timezone: "Europe/Brussels"}.variables()
+	if opts := v["options"].(map[string]interface{}); opts["showStartTime"] != true {
+		t.Fatalf("timed event should show its times, got %v", opts)
+	}
+	if _, ok := v["category"]; ok {
+		t.Fatal("empty category should be left out")
+	}
+	if !strings.Contains(eventVarDefs, "$category: EventCategory") || !strings.Contains(eventArgs, "category: $category") {
+		t.Fatal("category is not passed to the mutation")
+	}
+}

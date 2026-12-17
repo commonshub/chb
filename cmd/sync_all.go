@@ -379,6 +379,12 @@ func PushAllTargets(args []string) error {
 		firstErr = nostrErr
 	}
 
+	// Mobilizon: only on a host with the group's credentials, and only
+	// once `chb mobilizon pull` has produced a plan.
+	if err := pushMobilizonTarget(args, dryRun, verbose); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
 	// Per-phase wall-clock footer. Warnings/errors are surfaced via
 	// the row's ⚠/✗ mark and the daily log; the per-phase "Issues"
 	// block has been removed — the single tail summary printed by
@@ -409,6 +415,8 @@ type pushConfirmationPlan struct {
 	NostrTransactions       int
 	NostrInvoices           int
 	NostrBills              int
+	MobilizonTarget         string
+	MobilizonChanges        int
 }
 
 func buildPushConfirmationPlan(args []string) (pushConfirmationPlan, error) {
@@ -435,6 +443,9 @@ func buildPushConfirmationPlan(args []string) (pushConfirmationPlan, error) {
 		if n, err := countPendingMoveAnnotations(moveKindBill, args); err == nil {
 			plan.NostrBills = n
 		}
+	}
+	if target, n := mobilizonPushPreview(); n > 0 {
+		plan.MobilizonTarget, plan.MobilizonChanges = target, n
 	}
 	return plan, nil
 }
@@ -581,7 +592,7 @@ func countQueuedNostrOutbox() nostrOutboxPlanStats {
 }
 
 func (p pushConfirmationPlan) totalWrites() int {
-	total := p.NostrOutbox + p.NostrTransactions + p.NostrInvoices + p.NostrBills
+	total := p.NostrOutbox + p.NostrTransactions + p.NostrInvoices + p.NostrBills + p.MobilizonChanges
 	for _, j := range p.Journals {
 		total += j.Count + j.OtherCount
 	}
@@ -626,6 +637,9 @@ func confirmPushPlan(plan pushConfirmationPlan, args []string) error {
 			}
 			fmt.Printf("    %sOutbox detail: %s.%s\n", Fmt.Dim, strings.Join(details, ", "), Fmt.Reset)
 		}
+	}
+	if plan.MobilizonChanges > 0 {
+		fmt.Printf("  %sMobilizon:%s %s on %s\n", Fmt.Dim, Fmt.Reset, Pluralize(plan.MobilizonChanges, "event change", ""), plan.MobilizonTarget)
 	}
 	if !isInteractiveTTY() {
 		return fmt.Errorf("refusing to push without --yes on a non-interactive shell")
@@ -698,8 +712,9 @@ func printPushAllHelp() {
   %schb push%s [options]
 
 %sDESCRIPTION%s
-  Walks every configured push target (Odoo journals, then Nostr outbox)
-  and publishes whatever pending changes are waiting locally. By default,
+  Walks every configured push target (Odoo journals, the Nostr outbox,
+  then the Mobilizon group when MOBILIZON_EMAIL is set) and publishes
+  whatever pending changes are waiting locally. By default,
   live mode previews the planned writes and asks for confirmation; use
   --yes for unattended runs. A failure on one target does not abort the
   others.
@@ -707,6 +722,7 @@ func printPushAllHelp() {
   Equivalent to:
     %schb odoo journals push%s
     %schb nostr push%s
+    %schb mobilizon push%s
 
 %sOPTIONS%s
   %s--dry-run%s          Preview what would be pushed
@@ -722,6 +738,7 @@ func printPushAllHelp() {
 		Fmt.Bold, Fmt.Reset,
 		Fmt.Cyan, Fmt.Reset,
 		Fmt.Bold, Fmt.Reset,
+		Fmt.Cyan, Fmt.Reset,
 		Fmt.Cyan, Fmt.Reset,
 		Fmt.Cyan, Fmt.Reset,
 		Fmt.Bold, Fmt.Reset,

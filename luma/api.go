@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 )
 
 const baseURL = "https://public-api.luma.com"
@@ -16,6 +17,7 @@ type Event struct {
 	APIID          string            `json:"api_id"`
 	Name           string            `json:"name"`
 	Description    string            `json:"description,omitempty"`
+	DescriptionMD  string            `json:"description_md,omitempty"`
 	StartAt        string            `json:"start_at"`
 	EndAt          string            `json:"end_at,omitempty"`
 	Timezone       string            `json:"timezone,omitempty"`
@@ -39,6 +41,13 @@ type GeoAddress struct {
 	Address     string `json:"address"`
 }
 
+// httpClient bounds every Luma call, so an unresponsive API fails instead of
+// hanging an unattended run.
+var httpClient = &http.Client{Timeout: 30 * time.Second}
+
+// HasAPIKey reports whether LUMA_API_KEY is set.
+func HasAPIKey() bool { return apiKey() != "" }
+
 func apiKey() string {
 	return os.Getenv("LUMA_API_KEY")
 }
@@ -58,7 +67,7 @@ func GetEvent(eventID string) (*Event, error) {
 	req.Header.Set("accept", "application/json")
 	req.Header.Set("x-luma-api-key", key)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -87,15 +96,15 @@ func GetEvent(eventID string) (*Event, error) {
 
 // ListCalendarEventsResponse is the API response for calendar listing
 type ListCalendarEventsResponse struct {
-	Entries   []json.RawMessage `json:"entries"`
-	HasMore   bool              `json:"has_more"`
-	NextCursor string           `json:"next_cursor,omitempty"`
+	Entries    []json.RawMessage `json:"entries"`
+	HasMore    bool              `json:"has_more"`
+	NextCursor string            `json:"next_cursor,omitempty"`
 }
 
 // CalendarEntry is a single entry from the calendar list
 type CalendarEntry struct {
-	APIID string `json:"api_id"`
-	Event Event  `json:"event"`
+	APIID string          `json:"api_id"`
+	Event Event           `json:"event"`
 	Tags  json.RawMessage `json:"tags,omitempty"`
 }
 
@@ -131,7 +140,7 @@ func GetAllCalendarEvents(calendarID, after, before string) ([]CalendarEntry, er
 		req.Header.Set("accept", "application/json")
 		req.Header.Set("x-luma-api-key", key)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := httpClient.Do(req)
 		if err != nil {
 			return all, err
 		}

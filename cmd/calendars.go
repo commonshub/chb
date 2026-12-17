@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CommonsHub/chb/ical"
@@ -233,6 +234,24 @@ type calendarDefinition struct {
 	Name       string
 	Visibility string
 	Provider   string
+}
+
+// publicCalendarSlugs lists the calendars configured with visibility
+// "public": calendars that hold nothing but our own public events, such as
+// the Luma calendar. Room calendars are never public: they mix bookings with
+// events hosted by others. Read once per run; tests may replace it.
+var publicCalendarSlugs = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for slug, def := range calendarDefinitions() {
+		if def.Visibility == CalendarVisibilityPublic {
+			out[slug] = true
+		}
+	}
+	return out
+})
+
+func calendarIsPublic(slug string) bool {
+	return slug != "" && publicCalendarSlugs()[slug]
 }
 
 func calendarDefinitions() map[string]calendarDefinition {

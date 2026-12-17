@@ -134,3 +134,18 @@ func TestDedupeFullEventsMatchesSameURLOnSameDayDespiteDifferentTimes(t *testing
 		t.Fatalf("kept %q, want the Luma record with the cover", got[0].ID)
 	}
 }
+
+func TestDedupeFullEventsKeepsThePublicCalendar(t *testing.T) {
+	orig := publicCalendarSlugs
+	publicCalendarSlugs = func() map[string]bool { return map[string]bool{"luma": true} }
+	t.Cleanup(func() { publicCalendarSlugs = orig })
+
+	luma := FullEvent{ID: "evt-1@events.lu.ma", URL: "https://luma.com/x", StartAt: "2026-10-16T14:00:00+02:00", Description: "Short", CalendarSource: "luma"}
+	room := FullEvent{ID: "abc@google.com", URL: "https://luma.com/x", StartAt: "2026-10-16T14:00:00+02:00", Description: "A much longer description", CalendarSource: "google"}
+	for _, order := range [][]FullEvent{{luma, room}, {room, luma}} {
+		got := dedupeFullEvents(order)
+		if len(got) != 1 || got[0].ID != room.ID || got[0].CalendarSource != "luma" {
+			t.Fatalf("want the richer record, from the public calendar; got %+v", got)
+		}
+	}
+}

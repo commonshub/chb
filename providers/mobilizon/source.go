@@ -4,6 +4,8 @@
 // Files, all under DATA_DIR/latest/providers/mobilizon/:
 //
 //	events.json          the group's events, as the API returned them (pull)
+//	luma.json            our upcoming Luma events from the Luma API, when
+//	                     LUMA_API_KEY is set: full descriptions and visibility (pull)
 //	pending/events.json  what the next push will create, update or cancel (generate)
 //	published.json       what we pushed: Mobilizon IDs and content hashes (push)
 package mobilizon
@@ -19,6 +21,7 @@ import (
 const (
 	Source        = "mobilizon"
 	EventsFile    = "events.json"
+	LumaFile      = "luma.json"
 	PendingFile   = "events.json"
 	PublishedFile = "published.json"
 )
@@ -32,6 +35,7 @@ func (SourceProvider) Name() string {
 func (SourceProvider) Files() []providers.File {
 	return []providers.File{
 		{Name: EventsFile, Description: "Events of the Mobilizon group, as last pulled.", Private: false},
+		{Name: LumaFile, Description: "Our upcoming public Luma events, from the Luma API: full descriptions, visibility and tags.", Private: false},
 		{Name: "pending/" + PendingFile, Description: "Creates, updates and cancellations for the next push.", Private: false},
 		{Name: PublishedFile, Description: "Events we published: Mobilizon IDs and content hashes.", Private: false},
 	}
@@ -44,6 +48,7 @@ func Path(dataDir string, elems ...string) string {
 }
 
 func EventsPath(dataDir string) string    { return Path(dataDir, EventsFile) }
+func LumaPath(dataDir string) string      { return Path(dataDir, LumaFile) }
 func PendingPath(dataDir string) string   { return Path(dataDir, "pending", PendingFile) }
 func PublishedPath(dataDir string) string { return Path(dataDir, PublishedFile) }
 
