@@ -101,6 +101,7 @@ Settings live under `$APP_DATA_DIR/settings/` (default `~/.chb/settings`):
 | `DISCORD_BOT_TOKEN` | Discord bot token. |
 | `ODOO_URL` / `ODOO_DB` / `ODOO_LOGIN` / `ODOO_API_KEY` | Odoo connection. |
 | `MONERIUM_CLIENT_ID` / `MONERIUM_CLIENT_SECRET` | Monerium API credentials. |
+| `MOBILIZON_EMAIL` / `MOBILIZON_PASSWORD` | Mobilizon group admin account (event push, see docs/mobilizon.md). |
 
 ## Documentation
 

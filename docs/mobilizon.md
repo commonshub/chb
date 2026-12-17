@@ -25,13 +25,15 @@ warns and lets the other providers go on), `chb generate` plans, and
 `chb push` applies the plan, listed in its confirmation as
 "Mobilizon: N event changes". Without the credentials Mobilizon is left out.
 
-Before setting them on the host, do a first run by hand:
+Before setting them on the host (`chb setup`), do a first run by hand:
 `chb mobilizon push --draft`, check the drafts in Mobilizon, then
 `chb mobilizon push`.
 
 ## Configuration
 
-In `settings/config.env` or the environment:
+In `settings/config.env` or the environment. `chb setup` lists
+`MOBILIZON_EMAIL`, `MOBILIZON_PASSWORD` and `LUMA_API_KEY` and saves them
+there; the others are set by hand.
 
 | Variable | |
 | --- | --- |

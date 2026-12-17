@@ -24,6 +24,9 @@ var envKeys = []envKey{
 	{"ODOO_URL", "Odoo instance URL", "e.g. https://mycompany.odoo.com"},
 	{"ODOO_LOGIN", "Odoo login email", "The email you use to log into Odoo"},
 	{"ODOO_PASSWORD", "Odoo password or API key", "Settings > API Keys (recommended)"},
+	{"LUMA_API_KEY", "Luma API key (full event descriptions)", "https://luma.com/calendar > Settings > Developer (Luma Plus)"},
+	{"MOBILIZON_EMAIL", "Mobilizon login email (event push)", "An account that is an admin of the Mobilizon group"},
+	{"MOBILIZON_PASSWORD", "Mobilizon password", "The password of that Mobilizon account"},
 }
 
 // Setup runs the interactive key configuration wizard
@@ -42,7 +45,7 @@ func Setup() error {
 			if val, _, ok := resolveEnvValue(existing, k.Name); ok && val != "" {
 				status = fmt.Sprintf("%s✓%s", Fmt.Green, Fmt.Reset)
 			}
-			fmt.Printf("  %d. %s  %-22s %s%s%s\n", i+1, status, k.Name, Fmt.Dim, k.Desc, Fmt.Reset)
+			fmt.Printf("  %2d. %s  %-22s %s%s%s\n", i+1, status, k.Name, Fmt.Dim, k.Desc, Fmt.Reset)
 		}
 
 		// Nostr identity status
@@ -52,8 +55,8 @@ func Setup() error {
 			nostrStatus = fmt.Sprintf("%s✓%s", Fmt.Green, Fmt.Reset)
 			nostrDesc = fmt.Sprintf("%s (%d relays)", keys.Npub[:20]+"...", len(nostrRelayList()))
 		}
-		fmt.Printf("\n  n. %s  %-22s %s%s%s\n", nostrStatus, "Nostr Identity", Fmt.Dim, nostrDesc, Fmt.Reset)
-		fmt.Printf("  o. %s  %-22s %s%s%s\n", fmt.Sprintf("%s·%s", Fmt.Dim, Fmt.Reset), "Odoo Category Mapping", Fmt.Dim, "Map Odoo analytic accounts to categories", Fmt.Reset)
+		fmt.Printf("\n   n. %s  %-22s %s%s%s\n", nostrStatus, "Nostr Identity", Fmt.Dim, nostrDesc, Fmt.Reset)
+		fmt.Printf("   o. %s  %-22s %s%s%s\n", fmt.Sprintf("%s·%s", Fmt.Dim, Fmt.Reset), "Odoo Category Mapping", Fmt.Dim, "Map Odoo analytic accounts to categories", Fmt.Reset)
 
 		fmt.Println()
 		fmt.Printf("Select key to configure (1-%d), or q to quit: ", len(envKeys))
