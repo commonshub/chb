@@ -84,6 +84,10 @@ const ManualInvoiceLookbackDays = 120
 type MembershipExtras struct {
 	// ContactEmails: company partner id → its child contacts' emails.
 	ContactEmails map[int][]string
+	// Invoices: every invoice of the subscriptions, paid or not. Closed
+	// subscriptions list them all: whether one is still paid through also
+	// depends on what they owe. Open ones list only the paid ones.
+	Invoices map[int]map[string]interface{}
 	// PartnerInvoices: commercial partner id → its paid customer invoices
 	// with a membership product line (account.move records).
 	PartnerInvoices map[int][]map[string]interface{}
@@ -101,6 +105,8 @@ type MembershipInvoice struct {
 	// PaymentReference: the structured communication (+++…+++) Odoo puts
 	// on the invoice; reminders quote it for bank transfers.
 	PaymentReference string `json:"paymentReference,omitempty"`
+	// Refund: a credit note (out_refund), not an invoice.
+	Refund bool `json:"refund,omitempty"`
 }
 
 type MembershipSnapshot struct {
@@ -204,15 +210,17 @@ func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, passw
 		}
 	}
 
-	invoiceMap := map[int]map[string]interface{}{}
+	invoiceMap := map[int]map[string]interface{}{} // the paid ones
+	allInvoices := map[int]map[string]interface{}{}
 	if len(invoiceIDs) > 0 {
 		invRaw, err := exec(odooURL, db, uid, password, "account.move", "read", []interface{}{mapKeys(invoiceIDs)}, map[string]interface{}{
-			"fields": []string{"id", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "state", "payment_reference"},
+			"fields": []string{"id", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "payment_state", "state", "payment_reference", "move_type"},
 		})
 		if err == nil {
 			var invs []map[string]interface{}
 			_ = json.Unmarshal(invRaw, &invs)
 			for _, inv := range invs {
+				allInvoices[int(inv["id"].(float64))] = inv
 				paymentState, _ := inv["payment_state"].(string)
 				if paymentState != "paid" && paymentState != "in_payment" {
 					continue
@@ -282,7 +290,7 @@ func BuildMembershipSnapshot(products []MembershipProduct, odooURL, login, passw
 		}
 	}
 
-	extras := MembershipExtras{ContactEmails: map[int][]string{}, PartnerInvoices: map[int][]map[string]interface{}{}}
+	extras := MembershipExtras{ContactEmails: map[int][]string{}, PartnerInvoices: map[int][]map[string]interface{}{}, Invoices: allInvoices}
 	companyIDs := map[int]bool{}
 	commercialIDs := map[int]bool{}
 	for id, p := range partnerMap {
@@ -358,7 +366,8 @@ func invoiceFromRecord(id int, inv map[string]interface{}) MembershipInvoice {
 	amt, _ := inv["amount_total"].(float64)
 	res, _ := inv["amount_residual"].(float64)
 	ref, _ := inv["payment_reference"].(string)
-	return MembershipInvoice{ID: id, Date: d, DueDate: due, State: st, PaymentState: ps, Amount: amt, Residual: res, PaymentReference: ref}
+	mt, _ := inv["move_type"].(string)
+	return MembershipInvoice{ID: id, Date: d, DueDate: due, State: st, PaymentState: ps, Amount: amt, Residual: res, PaymentReference: ref, Refund: mt == "out_refund"}
 }
 
 func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string, orders []map[string]interface{}, partnerMap, invoiceMap map[int]map[string]interface{}, orderToTemplate map[int]int, extras MembershipExtras) MembershipSnapshot {
@@ -409,6 +418,9 @@ func buildMembershipSnapshot(products []MembershipProduct, odooURL, salt string,
 		if invIDs, ok := order["invoice_ids"].([]interface{}); ok {
 			for _, iid := range invIDs {
 				inv := invoiceMap[int(iid.(float64))]
+				if inv == nil && subState == "6_churn" {
+					inv = extras.Invoices[int(iid.(float64))]
+				}
 				if inv == nil {
 					continue
 				}

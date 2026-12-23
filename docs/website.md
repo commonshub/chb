@@ -409,7 +409,8 @@ first:
 
 - `status`: `active`, `grace` (an invoice unpaid past its due date, or the
   subscription paused — still a member until `graceEndsAt`, 15 days later)
-  or `lapsed` (churned, or grace expired). `statusSince` is when the member
+  or `lapsed` (churned, or grace expired; a closed subscription stays
+  `active` until its last paid period ends). `statusSince` is when the member
   entered it. Stripe-only members: active/trialing → `active`,
   past_due/paused → `grace`, canceled → `lapsed`.
 - `summary.activeMembers` counts members in good standing (active + grace);

@@ -73,7 +73,8 @@ type Member struct {
 	OdooPartnerID int     `json:"odooPartnerId,omitempty"` // stewards only
 	// StatusReason: why grace or lapsed — payment_failed, paused, ended
 	// (the reminder sent) — or, for active, invoiced_by_hand (a closed
-	// Odoo subscription kept active by recent hand-made invoices);
+	// Odoo subscription kept active by recent hand-made invoices) or
+	// paid_through (a closed one, until its last paid period ends);
 	// stewards only.
 	StatusReason string `json:"statusReason,omitempty"`
 	// PaymentReference: the open invoice's structured communication;
