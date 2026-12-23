@@ -8,6 +8,11 @@ package cmd
 //     paused — a member for 15 more days (graceEndsAt), then lapsed
 //     (Stripe: past_due / paused / unpaid);
 //   - lapsed: churned or closed, or grace expired (Stripe: canceled).
+//     Except when paid through: Odoo closes a subscription whose invoice
+//     stays unpaid and does not reopen it when the money arrives, so a
+//     closed one stays active (reason paid_through) until the end of the
+//     period its last paid invoice covers (closedPaidThrough), as a
+//     canceled Stripe subscription does.
 //     Except when invoiced by hand: an Odoo subscription that would be
 //     lapsed stays active (reason invoiced_by_hand) while its partner, or
 //     the partner's company, has a posted, paid customer invoice for a
@@ -73,6 +78,11 @@ func odooMemberStatusDetail(sub providerSubscription, refDate string) (status, s
 	if status != "lapsed" {
 		return
 	}
+	if until := closedPaidThrough(sub, refDate); until > refDate {
+		return "active", "", "", "paid_through", paymentRef
+	} else if until > since {
+		since = until // lapsed when the paid period ended, not when closed
+	}
 	last := latestManualPaidInvoice(sub, refDate)
 	if last == "" {
 		return
@@ -85,6 +95,53 @@ func odooMemberStatusDetail(sub providerSubscription, refDate string) (status, s
 		since = until
 	}
 	return
+}
+
+// closedPaidThrough: until when (YYYY-MM-DD) a closed Odoo subscription is
+// paid: its newest paid invoice's date plus one interval. "" when it is not
+// closed, never paid, refunded since (a credit note), or when another
+// invoice is unpaid past its due date.
+func closedPaidThrough(sub providerSubscription, refDate string) string {
+	if sub.OdooState != "6_churn" && sub.Status != "churned" {
+		return ""
+	}
+	paid, refunded := "", ""
+	for _, inv := range sub.Invoices {
+		d := firstN(inv.Date, 10)
+		if d == "" || d > refDate || (inv.State != "" && inv.State != "posted") {
+			continue
+		}
+		switch {
+		case inv.Refund:
+			if d > refunded {
+				refunded = d
+			}
+		case inv.PaymentState == "paid" || inv.PaymentState == "in_payment":
+			if d > paid {
+				paid = d
+			}
+		case inv.PaymentState == "reversed" || inv.Residual <= 0.005:
+		default:
+			due := firstN(inv.DueDate, 10)
+			if due == "" {
+				due = d
+			}
+			if due < refDate {
+				return ""
+			}
+		}
+	}
+	if paid == "" || refunded >= paid {
+		return ""
+	}
+	t, err := time.Parse("2006-01-02", paid)
+	if err != nil {
+		return ""
+	}
+	if sub.Interval == "year" {
+		return t.AddDate(1, 0, 0).Format("2006-01-02")
+	}
+	return t.AddDate(0, 1, 0).Format("2006-01-02")
 }
 
 // latestManualPaidInvoice: the date of the newest posted, paid hand-made

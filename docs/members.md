@@ -6,6 +6,10 @@
 `is_subscription`), or from Stripe when there is none. Status: `active`,
 `grace` (an invoice unpaid past its due date, or paused — a member until
 `graceEndsAt`, 15 days later) or `lapsed` (churned, or grace expired).
+A closed subscription stays `active` (`statusReason: "paid_through"`, stewards
+only) until the end of the period its last paid invoice covers: Odoo closes a
+subscription left unpaid and does not reopen it when the money arrives. Not
+when that invoice was refunded, or another one is overdue.
 Tiers and fields: [website.md §16](website.md).
 
 ## Reminders
