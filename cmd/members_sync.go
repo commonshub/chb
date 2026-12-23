@@ -137,6 +137,8 @@ type providerSubscription struct {
 	// outside the subscription (invoiced by hand).
 	ManualInvoices     []odoosource.MembershipInvoice `json:"manualInvoices,omitempty"`
 	ContactEmailHashes []string                       `json:"contactEmailHashes,omitempty"`
+	// InvoiceOnly: invoiced for a membership, with no subscription in Odoo.
+	InvoiceOnly bool `json:"invoiceOnly,omitempty"`
 }
 
 type providerSnapshot struct {

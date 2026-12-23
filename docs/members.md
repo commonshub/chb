@@ -10,6 +10,8 @@ A closed subscription stays `active` (`statusReason: "paid_through"`, stewards
 only) until the end of the period its last paid invoice covers: Odoo closes a
 subscription left unpaid and does not reopen it when the money arrives. Not
 when that invoice was refunded, or another one is overdue.
+Someone who paid an invoice for a membership product without any subscription
+in Odoo is a member the same way: a year, or a month, from the invoice.
 Tiers and fields: [website.md §16](website.md).
 
 ## Reminders

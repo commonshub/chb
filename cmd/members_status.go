@@ -17,8 +17,13 @@ package cmd
 //     lapsed stays active (reason invoiced_by_hand) while its partner, or
 //     the partner's company, has a posted, paid customer invoice for a
 //     membership product dated within the last 62 days (manualInvoices);
-//     it lapses 62 days after the last one. Only membership products
+//     it lapses 62 days after the last one, or a year after it when that
+//     was for a yearly membership. Only membership products
 //     count: being a customer (coworking, rooms, …) is not membership.
+//
+// Someone who paid an invoice for a membership without any subscription in
+// Odoo (invoiceOnly) is active until that period ends, by the same rule as
+// a closed subscription, and not listed otherwise.
 //
 // The status depends on the date, so it is computed at generate time from
 // the raw snapshot (providers/odoo/…/subscriptions.json), for the month's
@@ -83,6 +88,12 @@ func odooMemberStatusDetail(sub providerSubscription, refDate string) (status, s
 	} else if until > since {
 		since = until // lapsed when the paid period ended, not when closed
 	}
+	// Invoiced by hand for a year: runs a year.
+	if until := yearInvoicedByHand(sub, refDate); until > refDate {
+		return "active", "", "", "invoiced_by_hand", paymentRef
+	} else if until > since {
+		since = until
+	}
 	last := latestManualPaidInvoice(sub, refDate)
 	if last == "" {
 		return
@@ -95,6 +106,22 @@ func odooMemberStatusDetail(sub providerSubscription, refDate string) (status, s
 		since = until
 	}
 	return
+}
+
+// yearInvoicedByHand: until when the newest paid yearly membership invoiced
+// by hand runs ("" if none).
+func yearInvoicedByHand(sub providerSubscription, refDate string) string {
+	yearly := providerSubscription{}
+	for _, inv := range sub.ManualInvoices {
+		if inv.Interval == "year" {
+			yearly.ManualInvoices = append(yearly.ManualInvoices, inv)
+		}
+	}
+	t, err := time.Parse("2006-01-02", latestManualPaidInvoice(yearly, refDate))
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(1, 0, 0).Format("2006-01-02")
 }
 
 // closedPaidThrough: until when (YYYY-MM-DD) a closed Odoo subscription is
@@ -289,8 +316,21 @@ func mergeProviderSnapshotsAt(snapshots []providerSnapshot, year, month int) ([]
 	seen := map[string]Member{}
 	odooStatus := map[string]string{}
 	odooURL := map[string]string{}
+	runningOnStripe := map[string]bool{}
+	for _, sub := range stripeSubs {
+		if stripeMemberStatus(sub.Status) != "lapsed" {
+			runningOnStripe[sub.EmailHash] = true
+		}
+	}
 	for _, sub := range odooSubs {
+		if sub.InvoiceOnly && runningOnStripe[sub.EmailHash] {
+			continue // a subscription says more than an invoice
+		}
 		status, since, graceEnds, reason, payRef := odooMemberStatusDetail(sub, refDate)
+		// Without a subscription: a member while a paid invoice runs, nothing to say otherwise.
+		if sub.InvoiceOnly && status != "active" {
+			continue
+		}
 		// A member who lapsed before this month is not one of its members.
 		if status == "lapsed" && since != "" && since < monthStartStr {
 			continue
